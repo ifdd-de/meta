@@ -2,6 +2,23 @@
 
 The version scheme follows the other IFDD repositories: `YY.MM.N`.
 
+## [Unreleased]
+
+- `compile`: the signed-in role and the write role that keycloak creates
+  (`ifdd_keycloak_role_public`, `ifdd_keycloak_role_nodes_write`) now follow
+  the names be checks (`ifdd_be_role_public`, `ifdd_be_role_nodes_write`).
+  An override of only the keycloak name is an error. Before, the two could
+  differ, and be answered 403 to every user. The keycloak template drops its
+  own two variables in its next release; meta then drops them with the
+  references to that release.
+- New command `keycloak add-context-group PATTERN [--realm R] [--client C]`:
+  the group `ifdd_ctx_<pattern>` that grants a further context pattern (the
+  pattern as a client role of the backend client, created if missing), as the
+  realm generator of the keycloak template does for the context root. A
+  second call changes nothing. Integration test against the real Keycloak
+  (`tests: write`). Before, no tool created these groups; the old
+  `keycloak_add_context_role.py` was not taken over.
+
 ## [26.11.11] - 2026-11-24
 
 - Version aligned across all ifdd-de repositories (26.11.11). The demo and

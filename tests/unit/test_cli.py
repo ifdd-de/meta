@@ -96,6 +96,12 @@ class FakeAdmin:
     def delete_client(self, uuid):
         self.deleted.append(uuid)
 
+    def add_context_group(self, client_id, pattern):
+        self.added.append((client_id, pattern))
+        if pattern == "known.example.ifdd.de":
+            return []
+        return [f"group ifdd_ctx_{pattern}"]
+
 
 def add_client(tmp_path, monkeypatch, *args, command="add-client"):
     from ifdd_meta import keycloak
@@ -184,6 +190,32 @@ def test_add_user_removes_the_password_file_if_keycloak_refuses(tmp_path, monkey
     assert result.exit_code == 1
     assert "exists already" in result.output
     assert not (tmp_path / "taken.password").exists()
+
+
+def test_add_context_group_uses_the_backend_client_and_realm(tmp_path, monkeypatch):
+    from ifdd_meta import keycloak
+
+    monkeypatch.setattr(keycloak, "backend_client", lambda settings: "ifdd")
+    fake, result = add_client(
+        tmp_path, monkeypatch, "grid.example.ifdd.de", "--realm", "dev",
+        command="add-context-group",
+    )  # fmt: skip
+    assert result.exit_code == 0, result.output
+    assert fake.added == [("ifdd", "grid.example.ifdd.de")] and fake.realms == ["dev"]
+    assert "created group ifdd_ctx_grid.example.ifdd.de in realm dev" in result.output
+    fake, result = add_client(
+        tmp_path, monkeypatch, "known.example.ifdd.de", "--client", "other",
+        command="add-context-group",
+    )  # fmt: skip
+    assert result.exit_code == 0 and fake.added == [("other", "known.example.ifdd.de")]
+    assert "nothing to do" in result.output
+
+
+@pytest.mark.parametrize("pattern", ["ifdd", "Grid.example.ifdd.de", "a_b.de"])
+def test_add_context_group_refuses_what_is_no_pattern(tmp_path, monkeypatch, pattern):
+    fake, result = add_client(tmp_path, monkeypatch, pattern, command="add-context-group")
+    assert result.exit_code == 1 and "no context pattern" in result.output
+    assert fake.added == [] and fake.realms == []
 
 
 def test_local_setup_prints_commands_and_reports_errors(tmp_path, monkeypatch):

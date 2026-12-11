@@ -503,6 +503,45 @@ def keycloak_add_user(
     typer.echo(f"created user {username}{where}; password in {password_file}")
 
 
+@keycloak_app.command("add-context-group")
+def keycloak_add_context_group(
+    ctx: typer.Context,
+    pattern: Annotated[
+        str, typer.Argument(help="Context pattern, e.g. grid.example.ifdd.de (lower case).")
+    ],
+    realm: Annotated[
+        str | None,
+        typer.Option(help="Realm of the group (default: the realm of the instance)."),
+    ] = None,
+    client: Annotated[
+        str | None,
+        typer.Option(help="Client of the pattern role (default: the backend client of be)."),
+    ] = None,
+) -> None:
+    """Add the group ifdd_ctx_<pattern> that grants a context pattern; idempotent."""
+    settings = _settings(ctx)
+    if not keycloak.CONTEXT_PATTERN.fullmatch(pattern):
+        typer.echo(
+            f"error: {pattern!r} is no context pattern: lower-case labels "
+            "(letters, digits, '-') joined by dots, at least two",
+            err=True,
+        )
+        raise typer.Exit(1)
+    try:
+        owner = client or keycloak.backend_client(settings)
+        admin = keycloak.Admin.from_settings(settings, realm)
+        done = admin.add_context_group(owner, pattern)
+    except (keycloak.KeycloakError, OSError) as error:
+        typer.echo(f"error: {error}", err=True)
+        raise typer.Exit(1) from None
+    where = f" in realm {realm}" if realm else ""
+    group = keycloak.CONTEXT_GROUP_PREFIX + pattern
+    if not done:
+        typer.echo(f"group {group}{where} exists with role {pattern} of {owner}; nothing to do")
+    for item in done:
+        typer.echo(f"created {item}{where}")
+
+
 def _stdout_is_terminal() -> bool:
     return sys.stdout.isatty()
 

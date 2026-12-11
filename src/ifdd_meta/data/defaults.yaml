@@ -232,9 +232,9 @@ default_context:
   ifdd_keycloak_backup_keep_months: "6"
 
   # --- Roles and groups in the realm ---
-  # Write role for nodes (realm and client role)
+  # Write role for nodes (realm and client role); equals ifdd_be_role_nodes_write (derived)
   ifdd_keycloak_role_nodes_write: "ifdd_nodes_rw"
-  # Role "logged in, no domain permissions" (default role)
+  # Role "logged in, no domain permissions" (default role); equals ifdd_be_role_public (derived)
   ifdd_keycloak_role_public: "ifdd_public"
   # Role for privileged nodes
   ifdd_keycloak_role_nodes_priv: "ifdd_nodes_priv"
@@ -298,9 +298,9 @@ default_context:
   # --- Roles (client roles of ifdd_oidc_jwks_audience) ---
   # Read role (shared: keycloak)
   ifdd_be_role_nodes_read: "ifdd_nodes_ro"
-  # Write role for PUT, PATCH, DELETE
+  # Write role for PUT, PATCH, DELETE (keycloak creates it under this name)
   ifdd_be_role_nodes_write: "ifdd_nodes_rw"
-  # Role for /prot_version (logged in, no domain permissions)
+  # Role for /prot_version (logged in, no domain permissions; keycloak creates it under this name)
   ifdd_be_role_public: "ifdd_public"
   # Root of the context names: context pattern for every domain context
   # (client role with a dot); pattern of the development user of be, role

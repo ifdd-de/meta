@@ -31,3 +31,25 @@ def test_further_realms_exist(installation, http):
 @pytest.mark.parametrize("client", ["ct", "api", "ingest"])
 def test_client_credentials(tokens, client):
     assert tokens(client).count(".") == 2, "not a signed JWT"  # the token is never shown
+
+
+def test_add_context_group(installation, admin):
+    """The group of a further context pattern grants the pattern; a second call changes nothing."""
+    from ifdd_meta import keycloak
+
+    client = installation.variables["ifdd_oidc_backend_client_id"]
+    pattern = "probe.example.ifdd.de"
+    group = keycloak.CONTEXT_GROUP_PREFIX + pattern
+    try:
+        assert len(admin.add_context_group(client, pattern)) == 3
+        assert admin.add_context_group(client, pattern) == []
+        owner = admin.client_uuid(client)
+        group_id = admin._find_group(group)
+        mapped, _ = admin.call("GET", f"/groups/{group_id}/role-mappings/clients/{owner}")
+        assert [r["name"] for r in mapped] == [pattern]
+    finally:
+        admin.delete_group(group)
+        admin.delete_client_role(client, pattern)
+        # the admin is shared by the session; test_client removes the roles it lists
+        if (client, pattern) in admin.created_roles:
+            admin.created_roles.remove((client, pattern))
