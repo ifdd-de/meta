@@ -50,3 +50,6 @@ def test_add_context_group(installation, admin):
     finally:
         admin.delete_group(group)
         admin.delete_client_role(client, pattern)
+        # the admin is shared by the session; test_client removes the roles it lists
+        if (client, pattern) in admin.created_roles:
+            admin.created_roles.remove((client, pattern))
