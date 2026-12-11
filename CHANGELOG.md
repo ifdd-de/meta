@@ -2,22 +2,46 @@
 
 The version scheme follows the other IFDD repositories: `YY.MM.N`.
 
-## [Unreleased]
+## [26.12.11] - 2026-12-11
 
-- `compile`: the signed-in role and the write role that keycloak creates
-  (`ifdd_keycloak_role_public`, `ifdd_keycloak_role_nodes_write`) now follow
-  the names be checks (`ifdd_be_role_public`, `ifdd_be_role_nodes_write`).
-  An override of only the keycloak name is an error. Before, the two could
-  differ, and be answered 403 to every user. The keycloak template drops its
-  own two variables in its next release; meta then drops them with the
-  references to that release.
+- Version aligned across all ifdd-de repositories (26.12.11). The demo and the
+  stage examples use `templates.ref: v26.12.11`.
+- Defaults follow the upstream images of the templates at 26.12.11: Traefik
+  v3.8.2, nginx 1.30.9, Grafana 13.4.0, VictoriaMetrics v1.158.0, Kestra
+  v2.0.15 (LTS line 2.0), Docker-in-Docker 29.10.2, minimal-notebook
+  2026-12-07 (Python 3.14).
+- Role names: keycloak takes the names be checks (`ifdd_be_role_public`,
+  `ifdd_be_role_nodes_write`, `ifdd_be_role_nodes_read`); its own variables
+  `ifdd_keycloak_role_public` and `ifdd_keycloak_role_nodes_write` are gone
+  with keycloak 26.12.11, and with them the derivation and the check of
+  `compile` from the unreleased state before. An override of these two names
+  is now reported by `config check` as defined by no template; use the
+  `ifdd_be_role_*` names. ui takes its role names from the same variables.
 - New command `keycloak add-context-group PATTERN [--realm R] [--client C]`:
-  the group `ifdd_ctx_<pattern>` that grants a further context pattern (the
-  pattern as a client role of the backend client, created if missing), as the
-  realm generator of the keycloak template does for the context root. A
-  second call changes nothing. Integration test against the real Keycloak
-  (`tests: write`). Before, no tool created these groups; the old
-  `keycloak_add_context_role.py` was not taken over.
+  the group `ctx_<pattern>` that grants a further context pattern (the pattern
+  as a client role of the backend client, created if missing), as the realm
+  generator of the keycloak template does for the context root. A second call
+  changes nothing. Integration test against the real Keycloak (`tests: write`).
+  Before, no tool created these groups; the old `keycloak_add_context_role.py`
+  was not taken over.
+- Context groups are named `ctx_<pattern>` (keycloak 26.12.11; before
+  `ifdd_ctx_`): `demo load`, `add-context-group` and the integration tests.
+- `down` and `status` pass an instance without the compose file of its
+  environment, e.g. model from before 26.11.11 (no container then): `down`
+  stops the rest, `--purge` deletes it; before, `down` stopped with an error
+  (Backlog BL3, found on the demo server).
+- `ca_certs` also go into `certs/` of ui, for npm in its build behind a
+  TLS-intercepting web proxy (the local CA does not; ui calls no service
+  through the proxy).
+- `create` with `tls: own` and `ca_certs` no longer asks to put the CA bundle
+  into `certs/` by hand; `ca_certs` does that.
+- CI: the unit tests measure the coverage, lower bound 90 % (`[tool.coverage]`
+  in `pyproject.toml`, without the integration tests). The update test starts
+  at the previous release (`OLD_REF: v26.11.11`, moved on with every release),
+  no longer with the Keycloak image of an older release. In the integration
+  run the second server uses the further realm `dev`, whose roles and groups
+  have other names than the defaults (`tools/ci/second_server.py`, RENAMED):
+  a name fixed somewhere instead of taken from its variable fails there.
 
 ## [26.11.11] - 2026-11-24
 

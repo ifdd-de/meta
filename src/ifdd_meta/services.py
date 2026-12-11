@@ -72,6 +72,13 @@ def _compose_for(settings: Settings, service: str) -> list[str]:
     return ["docker", "compose"] if service == "git" else compose(settings)
 
 
+def _compose_file(settings: Settings, service: str, path: Path) -> Path:
+    """The compose file a service is stopped and inspected with."""
+    if service == "git":
+        return path / "docker-compose.yml"
+    return path / f"docker-compose-{settings['environment']}.yml"
+
+
 def build(settings: Settings, run: Run, only: Iterable[str] | None = None) -> None:
     environment = settings["environment"]
     for service, path in _instances(settings, only).items():
@@ -151,6 +158,13 @@ def down(
     for service in order:
         if service not in instances or service == "ct":
             continue
+        if not _compose_file(settings, service, instances[service]).is_file():
+            # e.g. model from before 26.11.11, when it was sources without a container
+            run.overview(
+                f"{service}: no {_compose_file(settings, service, instances[service]).name}"
+                " (an instance of an older template), nothing to stop"
+            )
+            continue
         keep = PERSIST_VOLUMES.get(service, ()) if purge else ()
         run.overview(f"Stopping {service}" + (" and removing its volumes" if purge else ""))
         command = [*_compose_for(settings, service), "down", "--remove-orphans"]
@@ -179,6 +193,9 @@ def status(
     rows = []
     for service, path in _instances(settings, only).items():
         if service == "ct":
+            continue
+        if not _compose_file(settings, service, path).is_file():
+            rows.append((service, "-", "no compose file", ""))
             continue
         result = subprocess.run(
             [*_compose_for(settings, service), "ps", "--all", "--format", "json"],

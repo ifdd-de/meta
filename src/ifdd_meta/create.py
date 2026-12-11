@@ -21,6 +21,7 @@ import yaml
 
 from . import copysecret, gitserver
 from .catalogue import (
+    BUILD_CA_USERS,
     CA_BUNDLE,
     CA_FILE_SETTINGS,
     CA_USERS,
@@ -262,10 +263,17 @@ def _certificates(settings: Settings, state, services, run: Run) -> None:
     proxy = workdir / state["proxy"]
     ca = proxy / "certs" / "ca.crt"
     if mode == "own":
-        run.overview(
-            "TLS mode own: put the certificates into proxy/certs/ and the CA bundle "
-            f"into certs/ of {', '.join(CA_USERS)}"
-        )
+        if settings["ca_certs"]:
+            # _extra_ca puts the CAs into certs/ of every service that needs them
+            run.overview(
+                "TLS mode own: the certificate and key of the proxy belong into "
+                "proxy/certs/ (e.g. through files:); the CAs come from ca_certs"
+            )
+        else:
+            run.overview(
+                "TLS mode own: put the certificates into proxy/certs/ and the CA bundle "
+                f"into certs/ of {', '.join(CA_USERS)}"
+            )
         return
     if "proxy" in services:
         run.overview("Creating the local CA and the certificate of the proxy")
@@ -294,7 +302,8 @@ def _system_trust(settings: Settings, state, run: Run) -> None:
 
 
 def _extra_ca(settings: Settings, state, services, run: Run) -> None:
-    """The setting ca_certs into certs/ of every CA user; one bundle for ct and proxy."""
+    """The setting ca_certs into certs/ of every CA user (and of ui for its build);
+    one bundle for ct and proxy."""
     certs = settings["ca_certs"]
     if not certs:
         return
@@ -307,7 +316,7 @@ def _extra_ca(settings: Settings, state, services, run: Run) -> None:
     bundle_text = "".join(
         p.read_text(encoding="utf-8").rstrip("\n") + "\n" for p in [*parts, *certs]
     )
-    for service in CA_USERS:
+    for service in (*CA_USERS, *BUILD_CA_USERS):
         if service not in services or service not in state:
             continue
         target = workdir / state[service] / "certs"

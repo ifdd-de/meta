@@ -197,7 +197,7 @@ jobs:
           DEV=ci-dev
           python tools/ci/second_server.py ci-run/installation.yaml \
             ci-run/work/proxy/certs/ca.crt "$DEV"
-          (umask 077 && ifdd-meta --settings "$SETTINGS" keycloak secrets > "$DEV/keycloak-secrets.env")
+          (umask 077 && ifdd-meta --settings "$SETTINGS" keycloak secrets --realm dev > "$DEV/keycloak-secrets.env")
           ifdd-meta compile "$DEV/installation.yaml"
           ifdd-meta --settings "$DEV/ifdd-meta.yaml" config check
           ifdd-meta --settings "$DEV/ifdd-meta.yaml" create

@@ -2,7 +2,7 @@
 
 Two temporary users cover the checks and their counter-checks:
 
-- reader: groups ifdd_nodes_readers and ifdd_ctx_ifdd.de, realm role readonly.
+- reader: the readers group and the group of the context root, realm role readonly.
   The ui shows the aspects and loads a list from be; Grafana lets in a
   Viewer; oauth2-proxy refuses wf (403).
 - wf admin: only the wf group. The ui shows a hint and no aspects; Grafana refuses the
@@ -31,11 +31,12 @@ from pathlib import Path
 
 import pytest
 
+from ifdd_meta import keycloak
+
 sync_api = pytest.importorskip(
     "playwright.sync_api", reason="browser tests need ifdd-meta[browser]"
 )
 
-READERS = ["ifdd_nodes_readers", "ifdd_ctx_ifdd.de"]
 #: English text of the ui's hint without a read role (ui 26.11.2; the context is en-US).
 NO_READ_ROLE = "without the right to read"
 TIMEOUT = 30_000  # ms
@@ -58,7 +59,16 @@ def users(installation, admin):
     reader = User(f"ifdd-meta-reader-{suffix}", secrets.token_urlsafe(18))
     wf_admin = User(f"ifdd-meta-wf-{suffix}", secrets.token_urlsafe(18))
     created = [
-        admin.add_user(reader.name, reader.password, groups=READERS, realm_roles=["readonly"]),
+        admin.add_user(
+            reader.name,
+            reader.password,
+            # the names of the variables: an installation may rename them
+            groups=[
+                variables["ifdd_keycloak_group_nodes_readers"],
+                keycloak.CONTEXT_GROUP_PREFIX + variables["ifdd_context_root"],
+            ],
+            realm_roles=["readonly"],
+        ),
     ]
     try:
         created.append(

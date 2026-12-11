@@ -45,7 +45,7 @@ def groups(variables: dict, services: set[str]) -> list[str]:
         names.append(variables["ifdd_keycloak_wf_admin_group"])
     if "lab" in services:
         names.append(variables["ifdd_keycloak_lab_users_group"])
-    names.append(f"ifdd_ctx_{variables['ifdd_context_root']}")
+    names.append(f"{keycloak.CONTEXT_GROUP_PREFIX}{variables['ifdd_context_root']}")
     return names
 
 

@@ -518,7 +518,7 @@ def keycloak_add_context_group(
         typer.Option(help="Client of the pattern role (default: the backend client of be)."),
     ] = None,
 ) -> None:
-    """Add the group ifdd_ctx_<pattern> that grants a context pattern; idempotent."""
+    """Add the group ctx_<pattern> that grants a context pattern; idempotent."""
     settings = _settings(ctx)
     if not keycloak.CONTEXT_PATTERN.fullmatch(pattern):
         typer.echo(

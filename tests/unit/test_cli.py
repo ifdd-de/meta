@@ -100,7 +100,7 @@ class FakeAdmin:
         self.added.append((client_id, pattern))
         if pattern == "known.example.ifdd.de":
             return []
-        return [f"group ifdd_ctx_{pattern}"]
+        return [f"group ctx_{pattern}"]
 
 
 def add_client(tmp_path, monkeypatch, *args, command="add-client"):
@@ -202,7 +202,7 @@ def test_add_context_group_uses_the_backend_client_and_realm(tmp_path, monkeypat
     )  # fmt: skip
     assert result.exit_code == 0, result.output
     assert fake.added == [("ifdd", "grid.example.ifdd.de")] and fake.realms == ["dev"]
-    assert "created group ifdd_ctx_grid.example.ifdd.de in realm dev" in result.output
+    assert "created group ctx_grid.example.ifdd.de in realm dev" in result.output
     fake, result = add_client(
         tmp_path, monkeypatch, "known.example.ifdd.de", "--client", "other",
         command="add-context-group",
