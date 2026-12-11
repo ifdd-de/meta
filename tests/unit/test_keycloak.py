@@ -38,6 +38,7 @@ class FakeKeycloak:
         self.fail: str | None = None  # regex of a path that answers 500
         self.mappings: list[tuple[str, str, list[str]]] = []
         self.default_scopes: list[tuple[str, str]] = []
+        self.group_roles: dict[tuple[str, str], list[str]] = {}
 
     def answer(self, method, path, query, body):
         self.calls.append((method, path))
@@ -115,9 +116,29 @@ class FakeKeycloak:
         if path == f"{prefix}/users" and method == "POST":
             self.users[f"user-{len(self.users)}"] = {**body, "groups": [], "realm": []}
             return 201, None
+        if path == f"{prefix}/groups" and method == "POST":
+            if body["name"] in self.groups.values():
+                return 409, {"error": "exists"}
+            self.groups[f"g-{len(self.groups)}"] = body["name"]
+            return 201, None
         if path == f"{prefix}/groups":
             name = query.get("search", [None])[0]
             return 200, [{"id": i, "name": n} for i, n in self.groups.items() if name in n]
+        group = re.fullmatch(rf"{prefix}/groups/([^/]+)(/.*)?", path)
+        if group:
+            gid, rest = group.group(1), group.group(2) or ""
+            if gid not in self.groups:
+                return 404, {"error": "no group"}
+            if rest == "" and method == "DELETE":
+                del self.groups[gid]
+                return 204, None
+            mapping = re.fullmatch(r"/role-mappings/clients/(.+)", rest)
+            if mapping:
+                key = (gid, mapping.group(1))
+                if method == "GET":
+                    return 200, [{"name": n} for n in self.group_roles.get(key, [])]
+                self.group_roles.setdefault(key, []).extend(r["name"] for r in body)
+                return 204, None
         role = re.fullmatch(rf"{prefix}/roles/(.+)", path)
         if role:
             name = urllib.parse.unquote(role.group(1))
@@ -355,3 +376,44 @@ def test_ensure_user_checks_the_groups_before_it_changes_anything(fake):
 def test_ensure_user_grants_realm_roles_to_a_new_user(fake):
     uuid, created = admin(fake).ensure_user("ifdd-demo", "pw", realm_roles=["readonly"])
     assert created and fake.users[uuid]["realm"] == ["readonly"]
+
+
+def test_add_context_group_creates_role_group_and_mapping_once(fake):
+    a = admin(fake)
+    assert a.add_context_group("ifdd", "grid.example.ifdd.de") == [
+        "role grid.example.ifdd.de of ifdd",
+        "group ifdd_ctx_grid.example.ifdd.de",
+        "role grid.example.ifdd.de in group ifdd_ctx_grid.example.ifdd.de",
+    ]
+    group = next(i for i, n in fake.groups.items() if n == "ifdd_ctx_grid.example.ifdd.de")
+    assert fake.group_roles == {(group, "u-ifdd"): ["grid.example.ifdd.de"]}
+    # a second call changes nothing
+    assert admin(fake).add_context_group("ifdd", "grid.example.ifdd.de") == []
+    assert fake.group_roles == {(group, "u-ifdd"): ["grid.example.ifdd.de"]}
+
+
+def test_add_context_group_completes_an_existing_group(fake):
+    fake.groups["g-ctx"] = "ifdd_ctx_ops.example.ifdd.de"
+    fake.clients["u-ifdd"]["roles"]["ops.example.ifdd.de"] = {}
+    assert admin(fake).add_context_group("ifdd", "ops.example.ifdd.de") == [
+        "role ops.example.ifdd.de in group ifdd_ctx_ops.example.ifdd.de"
+    ]
+    assert ("POST", f"/admin/realms/{REALM}/groups") not in fake.calls
+
+
+def test_add_context_group_needs_the_client(fake):
+    with pytest.raises(keycloak.KeycloakError, match="client other not found"):
+        admin(fake).add_context_group("other", "grid.example.ifdd.de")
+    assert "ifdd_ctx_grid.example.ifdd.de" not in fake.groups.values()
+
+
+@pytest.mark.parametrize("pattern", ["grid.example.ifdd.de", "ifdd.de", "a-b.c1.de"])
+def test_context_pattern_accepts(pattern):
+    assert keycloak.CONTEXT_PATTERN.fullmatch(pattern)
+
+
+@pytest.mark.parametrize(
+    "pattern", ["ifdd", "IFDD.de", "ifdd_x.de", "-a.de", "a..de", "a.de.", "a b.de"]
+)
+def test_context_pattern_rejects(pattern):
+    assert not keycloak.CONTEXT_PATTERN.fullmatch(pattern)

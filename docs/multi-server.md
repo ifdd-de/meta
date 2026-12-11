@@ -123,6 +123,12 @@ ifdd-meta --settings ifdd-meta.yaml keycloak add-user jdoe --password-file jdoe.
 `--grafana-role admin|editor|viewer` grants the realm role that ts maps to the
 Grafana role (`ifdd_ts_role_admin`, `…_editor`, `…_viewer` of the variables).
 
+A group for a further context pattern, in the realm of a stage:
+
+```bash
+ifdd-meta --settings ifdd-meta.yaml keycloak add-context-group grid.example.ifdd.de --realm ifdd-dev
+```
+
 ## A further realm later
 
 Add it to `extra_realms` and `files` of prod, `update` keycloak (it lists the

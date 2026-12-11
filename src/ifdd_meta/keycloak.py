@@ -11,6 +11,7 @@ Secrets and passwords are never printed. Standard library only.
 from __future__ import annotations
 
 import json
+import re
 import ssl
 import urllib.error
 import urllib.parse
@@ -28,6 +29,10 @@ from .settings import Settings
 
 TIMEOUT = 30
 BLOCKED_ROLE_CLIENTS = {"realm-management"}
+#: Group of a context pattern: ifdd_ctx_<pattern> (as the realm generator of the keycloak template).
+CONTEXT_GROUP_PREFIX = "ifdd_ctx_"
+#: A context pattern: lower-case DNS-like labels, at least two (a dot makes it a pattern).
+CONTEXT_PATTERN = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+")
 
 
 class KeycloakError(RuntimeError):
@@ -86,6 +91,11 @@ def realm_of(settings: Settings, realm: str | None) -> tuple[str, str]:
         known = ", ".join([main, *extra])
         raise KeycloakError(f"realm {realm!r} is not a realm of this Keycloak ({known})")
     return realm, "" if realm == main else realm_suffix(realm)
+
+
+def backend_client(settings: Settings) -> str:
+    """The client whose roles ifdd-be checks (its context patterns too)."""
+    return _variables(settings)["ifdd_oidc_backend_client_id"]
 
 
 def grafana_role(settings: Settings, role: str) -> str:
@@ -397,6 +407,38 @@ class Admin:
     def delete_client(self, uuid: str) -> None:
         self.call("DELETE", f"/clients/{uuid}")
 
+    def add_context_group(self, client_id: str, pattern: str) -> list[str]:
+        """Group ifdd_ctx_<pattern> with the context pattern, a client role of ``client_id``.
+
+        Creates what is missing: the role, the group, its role mapping; a
+        second call changes nothing. Returns what it created or mapped.
+        """
+        done: list[str] = []
+        before = len(self.created_roles)
+        role = self.ensure_client_role(client_id, pattern)
+        if len(self.created_roles) > before:
+            done.append(f"role {pattern} of {client_id}")
+        name = CONTEXT_GROUP_PREFIX + pattern
+        group = self._find_group(name)
+        if group is None:
+            self.call("POST", "/groups", {"name": name})
+            group = self._find_group(name)
+            if group is None:
+                raise KeycloakError(f"group {name} not found after creating it")
+            done.append(f"group {name}")
+        owner = self._require_client(client_id)
+        mappings = f"/groups/{group}/role-mappings/clients/{owner}"
+        mapped, _ = self.call("GET", mappings)
+        if pattern not in {r["name"] for r in mapped or []}:
+            self.call("POST", mappings, [role])
+            done.append(f"role {pattern} in group {name}")
+        return done
+
+    def delete_group(self, name: str) -> None:
+        group = self._find_group(name)
+        if group is not None:
+            self.call("DELETE", f"/groups/{group}")
+
     def delete_client_role(self, client_id: str, role: str) -> None:
         owner = self._require_client(client_id)
         self.call("DELETE", f"/clients/{owner}/roles/{urllib.parse.quote(role, safe='')}")
@@ -420,13 +462,20 @@ class Admin:
         lookup = self.ensure_client_role if create else self._existing_role
         return {owner: [lookup(owner, role) for role in names] for owner, names in roles.items()}
 
-    def _group_id(self, name: str) -> str:
-        """Id of a top-level group with exactly this name."""
+    def _find_group(self, name: str) -> str | None:
+        """Id of a top-level group with exactly this name, or None."""
         found, _ = self.call("GET", f"/groups?search={urllib.parse.quote(name)}&exact=true")
         for group in found or []:
             if group["name"] == name:
                 return group["id"]
-        raise KeycloakError(f"group {name} not found")
+        return None
+
+    def _group_id(self, name: str) -> str:
+        """Id of a top-level group with exactly this name."""
+        group = self._find_group(name)
+        if group is None:
+            raise KeycloakError(f"group {name} not found")
+        return group
 
     def _realm_role(self, name: str) -> dict:
         found, _ = self.call("GET", f"/roles/{urllib.parse.quote(name, safe='')}")

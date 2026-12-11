@@ -246,6 +246,22 @@ def test_without_lab_no_client_and_no_network(tmp_path):
     assert "lab.a.test" not in v["ifdd_proxy_internal_hosts"]
 
 
+def test_keycloak_creates_the_roles_that_be_checks(tmp_path):
+    text = (
+        "installation: x\noverrides:\n"
+        "  ifdd_be_role_public: example_public\n  ifdd_be_role_nodes_write: example_rw\n"
+    )
+    v = compiler.compile_description(describe(tmp_path, text)).values
+    assert v["ifdd_keycloak_role_public"] == v["ifdd_be_role_public"] == "example_public"
+    assert v["ifdd_keycloak_role_nodes_write"] == v["ifdd_be_role_nodes_write"] == "example_rw"
+    # Renaming only the role keycloak creates would make be refuse every user.
+    for name in ("ifdd_keycloak_role_public", "ifdd_keycloak_role_nodes_write"):
+        with pytest.raises(compiler.CompileError, match=f"{name} 'other' differs"):
+            compiler.compile_description(
+                describe(tmp_path, f"installation: x\noverrides:\n  {name}: other\n")
+            )
+
+
 def test_a_renamed_lab_network_reaches_the_proxy(tmp_path):
     text = (
         "installation: x\nservices: [proxy, keycloak, be, schema, lab]\n"
