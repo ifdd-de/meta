@@ -2,7 +2,8 @@
 
 Like the private values_<stage>.toml files of a Keycloak that serves several
 stages: the template's realm/values.toml, rendered with the variables of the
-installation, with another realm name. The workflow lists the file in files:
+installation, with another realm name and the renamed roles and groups of the
+second server (second_server.RENAMED). The workflow lists the file in files:
 of the description, so create copies it to keycloak/realm/ and runs
 build_realm.py, and Keycloak imports the realm at its first start.
 
@@ -16,6 +17,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from second_server import RENAMED  # tools/ci is the directory of this script
 
 from ifdd_meta import settings as meta_settings
 from ifdd_meta.templates import location
@@ -42,6 +45,8 @@ def main(settings_file: Path, realm: str, out: Path) -> None:
                 "--output-dir",
                 temp,
                 location(loaded["templates.source"], "keycloak"),
+                # the role and group names of the second server, which uses this realm
+                *(f"{key}={value}" for key, value in RENAMED.items()),
             ],
             check=True,
         )

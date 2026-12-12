@@ -11,6 +11,6 @@ extra_realms: []
 context_root: ifdd.de
 services: [proxy, keycloak, be, ui, schema, type, unit, ct, ts, ts-api, wf, model]
 templates:
-  # Every template at the release all repositories share (26.11.11).
-  ref: v26.11.11
+  # Every template at the release all repositories share (26.12.11).
+  ref: v26.12.11
 overrides: {}

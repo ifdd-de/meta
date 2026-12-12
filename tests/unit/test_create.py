@@ -424,6 +424,30 @@ def test_ca_certs_with_own_certificates_give_oauth2_proxy_the_extras(tmp_path, t
     assert bundle.read_text() == "-----root-----\n-----proxy-ca-----\n"
 
 
+def test_ca_certs_go_to_ui_for_its_build(tmp_path, templates):
+    """npm in the ui build trusts certs/*.crt; behind a TLS-intercepting proxy it needs ca_certs."""
+    settings = settings_for(tmp_path, templates, "services: [proxy, ui]\n" + extra_certs(tmp_path))
+    _, lines = run_create(settings)
+    certs = settings["workdir"] / "frontend" / "certs"
+    assert (certs / "extra-root.crt").read_text() == "-----root-----\n"
+    assert (certs / "extra-proxy-ca.crt").is_file()
+    assert not (certs / "ca.crt").exists()  # the local CA only for services calling the proxy
+    assert any("CA certificates (2) -> ui/certs/" in line for line in lines)
+
+
+def test_own_certificates_with_ca_certs_do_not_ask_for_ca_files(tmp_path, templates):
+    settings = settings_for(
+        tmp_path, templates, "tls: own\nservices: [proxy, be]\n" + extra_certs(tmp_path)
+    )
+    _, lines = run_create(settings)
+    message = next(line for line in lines if "TLS mode own" in line)
+    assert "the CAs come from ca_certs" in message and "CA bundle into" not in message
+    (tmp_path / "plain").mkdir()
+    settings = settings_for(tmp_path / "plain", templates, "tls: own\nservices: [proxy, be]\n")
+    _, lines = run_create(settings)
+    assert any("CA bundle into certs/ of" in line for line in lines)
+
+
 @pytest.fixture
 def umask_0007():
     """The umask of the operating user on the stages."""

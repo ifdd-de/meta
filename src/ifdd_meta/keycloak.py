@@ -29,8 +29,8 @@ from .settings import Settings
 
 TIMEOUT = 30
 BLOCKED_ROLE_CLIENTS = {"realm-management"}
-#: Group of a context pattern: ifdd_ctx_<pattern> (as the realm generator of the keycloak template).
-CONTEXT_GROUP_PREFIX = "ifdd_ctx_"
+#: Group of a context pattern: ctx_<pattern> (as the realm generator of the keycloak template).
+CONTEXT_GROUP_PREFIX = "ctx_"
 #: A context pattern: lower-case DNS-like labels, at least two (a dot makes it a pattern).
 CONTEXT_PATTERN = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+")
 
@@ -408,7 +408,7 @@ class Admin:
         self.call("DELETE", f"/clients/{uuid}")
 
     def add_context_group(self, client_id: str, pattern: str) -> list[str]:
-        """Group ifdd_ctx_<pattern> with the context pattern, a client role of ``client_id``.
+        """Group ctx_<pattern> with the context pattern, a client role of ``client_id``.
 
         Creates what is missing: the role, the group, its role mapping; a
         second call changes nothing. Returns what it created or mapped.

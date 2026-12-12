@@ -27,6 +27,8 @@ import uuid
 
 import pytest
 
+from ifdd_meta import keycloak
+
 from .conftest import bearer
 from .test_browser import User, browser, trust_ca  # noqa: F401 (fixture and helpers)
 
@@ -70,7 +72,7 @@ def lab_users(installation, admin, lab):
     readers = v["ifdd_keycloak_group_nodes_readers"]
     lab_group = v["ifdd_keycloak_lab_users_group"]
     groups = {
-        "reader": [lab_group, readers, f"ifdd_ctx_{v['ifdd_context_root']}"],
+        "reader": [lab_group, readers, keycloak.CONTEXT_GROUP_PREFIX + v["ifdd_context_root"]],
         "plain": [lab_group, readers],
         "outsider": [readers],
         "admin": [v["ifdd_keycloak_lab_admins_group"]],

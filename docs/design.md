@@ -73,7 +73,7 @@ environment: production             # production | development
 tls: local-ca                       # local-ca | letsencrypt | own (from the description)
 templates:
   source: https://github.com/ifdd-de   # URL base or directory of local clones
-  ref: v26.11.11                        # tag, branch or commit for all templates
+  ref: v26.12.11                        # tag, branch or commit for all templates
   refs: {}                              # exceptions, e.g. {be: main}
 services: [proxy, keycloak, be, ui, schema, type, unit, ct, ts, ts-api, wf, model]  # catalogue order; lab only if listed
 workdir: work/example               # instances are created here
@@ -136,8 +136,8 @@ ts client → `time-series/secrets/`, proxy client → `proxy/secrets/`, ct clie
 | `up` / `down` | first a check that the Docker daemon sees the work directory (a container of the Traefik image looks for the state file), then start in order / stop; `down --purge` also deletes volumes and the work directory, except the persist paths and the persist volumes (lab: `dind-data` with the homes) | containers |
 | `status`, `logs` | state of all services; logs into a directory (CI artefacts) | nothing / log files |
 | `keycloak add-client` | a service client (client credentials) with client roles, scope mappings and default scopes; `--create-roles` for a new context pattern; the secret goes into a new file (0600) and is never shown | realm |
-| `keycloak add-user` | a user with a generated password (new file, 0600), groups, realm roles and client roles; `--temporary` asks for a new password at the first login. People get context patterns through their groups `ifdd_ctx_<pattern>` (`add-context-group`); `--role ifdd:<pattern> --create-roles` grants one directly, as for service clients | realm |
-| `keycloak add-context-group` | the group `ifdd_ctx_<pattern>` that grants a context pattern (a client role of the backend client, created if missing), as the realm generator does for the context root; idempotent; `--realm`, `--client` | realm |
+| `keycloak add-user` | a user with a generated password (new file, 0600), groups, realm roles and client roles; `--temporary` asks for a new password at the first login. People get context patterns through their groups `ctx_<pattern>` (`add-context-group`); `--role ifdd:<pattern> --create-roles` grants one directly, as for service clients | realm |
+| `keycloak add-context-group` | the group `ctx_<pattern>` that grants a context pattern (a client role of the backend client, created if missing), as the realm generator does for the context root; idempotent; `--realm`, `--client` | realm |
 | `demo load` | demo user `ifdd-demo` (readers, writers, privileged, wf group, context root, with ts the realm role `ifdd_ts_role_viewer`; created, or password set and missing groups and roles added) with the password `IFDD_META_DEMO_PASSWORD` (a new one goes into `.env`, 0600), then the ct pipelines `generate-energy-grid` and `generate-time-series` | data |
 | `test` | integration tests against the running installation (section 8); data only with the setting `tests: write` | test data |
 | `rebuild` | `down --purge` (if there are instances), `create`, `build`, `up`; `--demo` then `demo load`, `--test` then `test`; `--prune` deletes every image and the build cache after `down` and the build cache after `build` (not unused images after `up`: ct, the wf task runner and lab user images have no container most of the time); writes `rebuild-status.txt` into the persist directory; the first failing step stops it | everything except the persist paths |
@@ -229,7 +229,7 @@ extra_realms: []
 context_root: ifdd.de
 services: [proxy, keycloak, be, ui, schema, type, unit, ct, ts, ts-api, wf, model]
 templates:
-  ref: v26.11.11                      # tag, branch or commit for all templates
+  ref: v26.12.11                      # tag, branch or commit for all templates
   refs:                               # exceptions, e.g. a branch under test
     schema: main
 overrides:                            # any template variable, set explicitly
@@ -291,7 +291,8 @@ needs ts locally). Keycloak is the only service whose secrets cross servers:
 `VARIABLE=value` lines on stdout (never to a terminal), and `create` on the
 other server reads them from the file of the setting `keycloak_secrets` (mode
 0600 required) instead of `keycloak/.env`. Of `ca_certs`, `create` copies each as
-`certs/extra-<name>.crt` into the instances that copy `certs/*.crt`; ct, which
+`certs/extra-<name>.crt` into the instances that copy `certs/*.crt` (ui too,
+for npm in its build behind a TLS-intercepting web proxy); ct, which
 reads a single file, gets `certs/ca-bundle.crt` (local CA first, then the
 extras) unless the TLS mode is Let's Encrypt. oauth2-proxy (proxy) gets the
 same bundle as `certs/ca-bundle.crt` in every TLS mode (with Let's Encrypt

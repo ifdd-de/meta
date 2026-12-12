@@ -28,7 +28,7 @@ overrides:
   ifdd_wf_git_username: "ifdd-flows-prod"
   ifdd_wf_git_branch: "main"
 templates:
-  ref: v26.11.11                 # every template; a service may set a ref of its own
+  ref: v26.12.11                 # every template; a service may set a ref of its own
 services:
   proxy: {host: proxy.prod.cache.example.org}   # Traefik dashboard
   be: {host: data.prod.cache.example.org}

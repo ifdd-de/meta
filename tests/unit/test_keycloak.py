@@ -382,10 +382,10 @@ def test_add_context_group_creates_role_group_and_mapping_once(fake):
     a = admin(fake)
     assert a.add_context_group("ifdd", "grid.example.ifdd.de") == [
         "role grid.example.ifdd.de of ifdd",
-        "group ifdd_ctx_grid.example.ifdd.de",
-        "role grid.example.ifdd.de in group ifdd_ctx_grid.example.ifdd.de",
+        "group ctx_grid.example.ifdd.de",
+        "role grid.example.ifdd.de in group ctx_grid.example.ifdd.de",
     ]
-    group = next(i for i, n in fake.groups.items() if n == "ifdd_ctx_grid.example.ifdd.de")
+    group = next(i for i, n in fake.groups.items() if n == "ctx_grid.example.ifdd.de")
     assert fake.group_roles == {(group, "u-ifdd"): ["grid.example.ifdd.de"]}
     # a second call changes nothing
     assert admin(fake).add_context_group("ifdd", "grid.example.ifdd.de") == []
@@ -393,10 +393,10 @@ def test_add_context_group_creates_role_group_and_mapping_once(fake):
 
 
 def test_add_context_group_completes_an_existing_group(fake):
-    fake.groups["g-ctx"] = "ifdd_ctx_ops.example.ifdd.de"
+    fake.groups["g-ctx"] = "ctx_ops.example.ifdd.de"
     fake.clients["u-ifdd"]["roles"]["ops.example.ifdd.de"] = {}
     assert admin(fake).add_context_group("ifdd", "ops.example.ifdd.de") == [
-        "role ops.example.ifdd.de in group ifdd_ctx_ops.example.ifdd.de"
+        "role ops.example.ifdd.de in group ctx_ops.example.ifdd.de"
     ]
     assert ("POST", f"/admin/realms/{REALM}/groups") not in fake.calls
 
@@ -404,7 +404,7 @@ def test_add_context_group_completes_an_existing_group(fake):
 def test_add_context_group_needs_the_client(fake):
     with pytest.raises(keycloak.KeycloakError, match="client other not found"):
         admin(fake).add_context_group("other", "grid.example.ifdd.de")
-    assert "ifdd_ctx_grid.example.ifdd.de" not in fake.groups.values()
+    assert "ctx_grid.example.ifdd.de" not in fake.groups.values()
 
 
 @pytest.mark.parametrize("pattern", ["grid.example.ifdd.de", "ifdd.de", "a-b.c1.de"])

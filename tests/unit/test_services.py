@@ -58,6 +58,8 @@ def world(tmp_path, monkeypatch):
             path = work / directory / script
             path.write_text(FAKE_SCRIPT)
             path.chmod(0o755)
+        for compose_file in ("docker-compose-production.yml", "docker-compose-development.yml"):
+            (work / directory / compose_file).write_text("services: {}\n")
     (work / ".ifdd-meta").mkdir()
     (work / ".ifdd-meta" / "instances.json").write_text(json.dumps(state))
     (tmp_path / "vars.yaml").write_text(
@@ -300,6 +302,7 @@ def test_up_starts_the_git_server_before_wf(world, monkeypatch):
     state = json.loads(state_file.read_text()) | {"git": "git"}
     state_file.write_text(json.dumps(state))
     (world / "work" / "git").mkdir()
+    (world / "work" / "git" / "docker-compose.yml").write_text("services: {}\n")
     provisioned = []
     monkeypatch.setattr(
         services.gitserver,
@@ -317,3 +320,17 @@ def test_up_starts_the_git_server_before_wf(world, monkeypatch):
     stopped = [c.split()[0] for c in calls(world) if " down " in c]
     assert stopped.index("git") == stopped.index("wf") + 1
     assert "git docker compose down --remove-orphans" in calls(world)
+
+
+def test_down_and_status_pass_an_instance_without_a_compose_file(world):
+    """model from before 26.11.11 had no container; down stops the rest, --purge deletes it."""
+    s = settings(world)
+    (world / "work" / "model" / "docker-compose-production.yml").unlink()
+    assert ("model", "-", "no compose file", "") in services.status(s)
+    run, lines = run_for(world)
+    services.down(s, run)
+    assert not any(c.startswith("model ") for c in calls(world))
+    assert any("model: no docker-compose-production.yml" in line for line in lines)
+    assert any(c.startswith("keycloak ") and " down " in c for c in calls(world))
+    services.down(s, run, purge=True)
+    assert not (world / "work" / "model").exists()

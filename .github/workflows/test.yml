@@ -40,7 +40,8 @@ jobs:
           ruff format --check .
 
       - name: Test
-        run: pytest -q
+        # coverage settings and the lower bound: [tool.coverage] in pyproject.toml
+        run: pytest -q --cov
 
       - name: Shell scripts (shellcheck)
         # The example of docs/multi-server.md and the shell of the integration run.
@@ -94,8 +95,9 @@ jobs:
     name: update (demo)
     runs-on: ubuntu-latest
     env:
-      OLD_REF: v26.11.1
-      OLD_KEYCLOAK_IMAGE: quay.io/keycloak/keycloak:26.8.1
+      # The release before the one in config/demo: the way the stages update.
+      # Move it on with every release.
+      OLD_REF: v26.11.11
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -119,9 +121,6 @@ jobs:
           import os, sys, yaml
           description = yaml.safe_load(open("config/demo/installation.yaml"))
           description["templates"] = {"ref": os.environ["OLD_REF"]}
-          # An installation made back then ran the Keycloak of that release: the
-          # old template has no built-in scopes for newer versions.
-          description.setdefault("overrides", {})["ifdd_keycloak_image"] = os.environ["OLD_KEYCLOAK_IMAGE"]
           yaml.safe_dump(description, open(sys.argv[1], "w"), sort_keys=False)
           PY
           cd "$RUNNER_TEMP/old"
@@ -142,9 +141,8 @@ jobs:
       - name: Same as a fresh create
         run: |
           (cd "$RUNNER_TEMP/fresh" && ifdd-meta compile installation.yaml && ifdd-meta create)
-          # ui keeps ifddVersion in src/Env.js, which is instance-owned (skip
-          # list), so an update leaves the old version there. model 26.11.6 adds
-          # three settings to dotenv.dist; update shows them, the operator adds
-          # them by hand (remove once OLD_REF is 26.11.6 or later).
+          # src/Env.js of ui is instance-owned (skip list): an update keeps the
+          # file of the older release (up to 26.11.11 with ifddVersion, which
+          # src/Template.js holds since 26.12.11).
           python tools/ci/compare_instances.py "$RUNNER_TEMP/old/work" "$RUNNER_TEMP/fresh/work" \
-            --known frontend/src/Env.js --known model/.env
+            --known frontend/src/Env.js
