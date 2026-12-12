@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ifdd-meta"
 # Set with the first release; the scheme is YY.MM.N.
-version = "26.11.11"
+version = "26.12.11"
 description = "Build, run and test a complete IFDD installation from the ifdd-de templates"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -25,6 +25,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "ruff~=0.17.5",
+    "pytest-cov~=7.1.0",
 ]
 # Browser tests of ifdd-meta test; then: python -m playwright install --with-deps chromium
 browser = [
@@ -46,6 +47,16 @@ ifdd_meta = ["data/*.yaml", "data/git/*.yml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]
+
+# Unit tests only: the integration tests need a running installation.
+[tool.coverage.run]
+source = ["ifdd_meta"]
+omit = ["*/ifdd_meta/integration/*", "*/ifdd_meta/__main__.py"]
+
+[tool.coverage.report]
+fail_under = 90
+skip_covered = true
+show_missing = true
 
 [tool.ruff]
 line-length = 100

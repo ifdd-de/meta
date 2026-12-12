@@ -82,7 +82,7 @@ def test_new_password_goes_into_the_env_file_and_is_not_shown(tmp_path):
                    for line in [line.read_text()])  # fmt: skip
     assert admin.users["ifdd-demo"]["groups"] == [
         "ifdd_nodes_readers", "ifdd_nodes_writers", "ifdd_nodes_privileged",
-        "ifdd_wf_admins", "ifdd_ctx_ifdd.de",
+        "ifdd_wf_admins", "ctx_ifdd.de",
     ]  # fmt: skip
     assert admin.users["ifdd-demo"]["realm_roles"] == ["readonly"]  # Grafana viewer
     calls = (settings["workdir"] / "ct" / "calls.txt").read_text().splitlines()

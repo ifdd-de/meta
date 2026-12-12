@@ -81,7 +81,7 @@ installation: dev
 tls: letsencrypt
 realm: ifdd-dev
 templates:
-  ref: v26.11.11
+  ref: v26.12.11
 services:
   proxy: {}
   be: {host: data.dev.cache.example.ifdd.de}
@@ -341,7 +341,7 @@ account and in its scope mapping. The secret goes into a new file with mode
 
 ```bash
 uv run ifdd-meta --settings path/to/ifdd-meta.yaml keycloak add-user jane \
-    --group ifdd_nodes_readers --group ifdd_ctx_ifdd.de --realm-role readonly \
+    --group ifdd_nodes_readers --group ctx_ifdd.de --realm-role readonly \
     --password-file jane.password [--temporary]
 ```
 
@@ -356,12 +356,12 @@ grants the realm role that ts maps to that Grafana role.
 ```bash
 uv run ifdd-meta --settings path/to/ifdd-meta.yaml keycloak add-context-group grid.example.ifdd.de
 uv run ifdd-meta --settings path/to/ifdd-meta.yaml keycloak add-user jane \
-    --group ifdd_nodes_readers --group ifdd_ctx_grid.example.ifdd.de --password-file jane.password
+    --group ifdd_nodes_readers --group ctx_grid.example.ifdd.de --password-file jane.password
 ```
 
 The realm of the keycloak template has the group of the context root only
-(`ifdd_ctx_<ifdd_context_root>`). `add-context-group` adds the group
-`ifdd_ctx_<pattern>` of a further pattern: the pattern as a client role of the
+(`ctx_<ifdd_context_root>`). `add-context-group` adds the group
+`ctx_<pattern>` of a further pattern: the pattern as a client role of the
 backend client (created if missing) and the group with that role. A second
 call changes nothing. The pattern opens the domain contexts of that name and
 below only together with a node group (read or write). `--realm` works as for
