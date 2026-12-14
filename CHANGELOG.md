@@ -1,6 +1,28 @@
 # Changelog
 
-The version scheme follows the other IFDD repositories: `YY.MM.N`.
+The version scheme follows the other IFDD repositories: `YY.MM.XY`, X is the
+variant (0 development/demo, 1 first production variant, …), Y the attempt;
+releases before 26.11.11 followed `YY.MM.N`.
+
+## [26.12.12] - 2026-12-13
+
+- Version aligned across all ifdd-de repositories (26.12.12); demo, examples
+  and README refer to `v26.12.12`.
+- Version scheme in the texts: `YY.MM.XY` (before `YY.MM.N`).
+- CI, job "update (demo)": from `v26.12.11` (before `v26.11.11`). The
+  skip-listed examples of schema, type and unit and the sources and
+  references of model differ after an update from a fresh create by design;
+  they are listed as known differences.
+- `.gitignore`: coverage data (`.coverage`, `.coverage.*`), as in be-core.
+- `ifdd_proxy_tls_min_version` removed from `defaults.yaml` and the demo
+  variables: the proxy template fixes TLS 1.3 (post-quantum key exchange).
+  A description that still overrides it stops `compile` with "overrides of
+  unknown variables: ifdd_proxy_tls_min_version"; delete the override.
+- ts-api needs the unit service (catalogue `DEPENDENCIES`): ts-core converts
+  values into the unit of the bounds with it. `ifdd_unit_url` is shared with
+  ts-api.
+- CI, job "update (demo)": the climate examples and `IFDD_UNIT_URL` in the
+  `.env` of ts-api are known differences after an update.
 
 ## [26.12.11] - 2026-12-11
 

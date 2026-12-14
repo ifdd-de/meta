@@ -97,7 +97,7 @@ jobs:
     env:
       # The release before the one in config/demo: the way the stages update.
       # Move it on with every release.
-      OLD_REF: v26.11.11
+      OLD_REF: v26.12.11
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -141,8 +141,36 @@ jobs:
       - name: Same as a fresh create
         run: |
           (cd "$RUNNER_TEMP/fresh" && ifdd-meta compile installation.yaml && ifdd-meta create)
-          # src/Env.js of ui is instance-owned (skip list): an update keeps the
-          # file of the older release (up to 26.11.11 with ifddVersion, which
-          # src/Template.js holds since 26.12.11).
+          # Examples of schema, type and unit and the sources and references of
+          # model are instance-owned (skip list): an update keeps the files of
+          # the older release, a fresh create has those of 26.12.12 (new units,
+          # model_name, inZone/zoneHas, bounds units, texts). Update this list
+          # with every release that changes them. IFDD_UNIT_URL is a new
+          # setting of ts-api in 26.12.12: update reports it, the .env gets it
+          # by hand.
           python tools/ci/compare_instances.py "$RUNNER_TEMP/old/work" "$RUNNER_TEMP/fresh/work" \
-            --known frontend/src/Env.js
+            --known schema/examples/json-ld/v1/product.jsonld \
+            --known schema/examples/json-ld/v1/location.jsonld \
+            --known schema/examples/json-ld/v1/function.jsonld \
+            --known type/examples/json-ld/v1/product/index.jsonld \
+            --known type/examples/json-ld/v1/climate.ops.example.ifdd.de/index.jsonld \
+            --known type/examples/json-ld/v1/function/index.jsonld \
+            --known type/examples/json-ld/v1/location/index.jsonld \
+            --known unit/examples/json-ld/v1/unit/index.jsonld \
+            --known unit/examples/json-ld/v1/quantitykind/index.jsonld \
+            --known model/src/linkml/type/product.yaml \
+            --known model/src/linkml/type/function.yaml \
+            --known model/src/linkml/type/location.yaml \
+            --known model/src/linkml/unit/unit.yaml \
+            --known model/src/linkml/unit/quantitykind.yaml \
+            --known "time-series-api/.env: IFDD_UNIT_URL" \
+            --known model/tests/reference/README.md \
+            --known model/tests/reference/schema/product.jsonld \
+            --known model/tests/reference/schema/location.jsonld \
+            --known model/tests/reference/schema/function.jsonld \
+            --known model/tests/reference/type/product/index.jsonld \
+            --known model/tests/reference/type/climate.ops.example.ifdd.de/index.jsonld \
+            --known model/tests/reference/type/function/index.jsonld \
+            --known model/tests/reference/type/location/index.jsonld \
+            --known model/tests/reference/unit/unit/index.jsonld \
+            --known model/tests/reference/unit/quantitykind/index.jsonld

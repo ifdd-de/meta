@@ -27,7 +27,7 @@ def test_demo_description_of_the_repository():
     description = load(path)
     assert description.host("rest") == "rest.demo.grid.example.ifdd.de"
     assert description.tls == "letsencrypt"
-    assert description.ref == "v26.12.11"
+    assert description.ref == "v26.12.12"
     assert description.refs == {}  # one release for every template
 
 
@@ -130,6 +130,14 @@ def test_invalid_service_blocks(tmp_path, change, message):
 def test_short_form_also_checks_dependencies(tmp_path):
     with pytest.raises(DescriptionError, match="be needs keycloak, schema"):
         load(describe(tmp_path, "installation: x\nservices: [proxy, be]\n"))
+
+
+def test_ts_api_needs_the_unit_service(tmp_path):
+    """Since 26.12.12 ts-api converts values into the unit of the bounds with the unit service."""
+    services = "installation: x\nservices: [proxy, keycloak, be, schema, type, ts, ts-api]\n"
+    with pytest.raises(DescriptionError, match="ts-api needs unit"):
+        load(describe(tmp_path, services))
+    assert "ts-api" in load(describe(tmp_path, services.replace("type,", "type, unit,"))).services
 
 
 def test_ca_certs_must_exist_and_differ(tmp_path):

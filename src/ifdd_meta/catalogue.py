@@ -34,7 +34,7 @@ DEPENDENCIES = {
     "be": ("keycloak", "schema"),
     "ui": ("keycloak", "be", "type", "unit"),
     "ts": ("keycloak", "be"),
-    "ts-api": ("keycloak", "type", "ts"),
+    "ts-api": ("keycloak", "type", "unit", "ts"),
     "ct": ("keycloak", "be", "schema"),
     "wf": ("keycloak", "be"),
     "lab": ("keycloak", "be"),
