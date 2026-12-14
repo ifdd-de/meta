@@ -64,10 +64,6 @@ default_context:
   # --- TLS ---
   # HTTPS with redirect from HTTP
   ifdd_proxy_enable_tls: "y"
-  # Minimum TLS version: VersionTLS13 or VersionTLS12
-  ifdd_proxy_tls_min_version:
-    - "VersionTLS13"
-    - "VersionTLS12"
   # Default certificate in certs/ (only without Let's Encrypt)
   ifdd_proxy_default_cert_file: "default.crt"
   # Key of the default certificate in certs/
@@ -399,7 +395,7 @@ default_context:
   ifdd_unit_prj_slug: "{{ cookiecutter.ifdd_unit_prj_name|lower|replace(' ', '-') }}"
   # Host name under which Traefik routes unit (derived)
   ifdd_unit_host: "unit.demo.grid.example.ifdd.de"
-  # Base URL of the units, without trailing slash (shared: ct, model, type, ui) (derived)
+  # Base URL of the units, without trailing slash (shared: ct, model, ts-api, type, ui) (derived)
   ifdd_unit_url: "https://unit.demo.grid.example.ifdd.de/v1"
   # Port on 127.0.0.1 in development
   ifdd_unit_dev_port: "8083"

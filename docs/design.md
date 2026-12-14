@@ -73,7 +73,7 @@ environment: production             # production | development
 tls: local-ca                       # local-ca | letsencrypt | own (from the description)
 templates:
   source: https://github.com/ifdd-de   # URL base or directory of local clones
-  ref: v26.12.11                        # tag, branch or commit for all templates
+  ref: v26.12.12                        # tag, branch or commit for all templates
   refs: {}                              # exceptions, e.g. {be: main}
 services: [proxy, keycloak, be, ui, schema, type, unit, ct, ts, ts-api, wf, model]  # catalogue order; lab only if listed
 workdir: work/example               # instances are created here
@@ -229,7 +229,7 @@ extra_realms: []
 context_root: ifdd.de
 services: [proxy, keycloak, be, ui, schema, type, unit, ct, ts, ts-api, wf, model]
 templates:
-  ref: v26.12.11                      # tag, branch or commit for all templates
+  ref: v26.12.12                      # tag, branch or commit for all templates
   refs:                               # exceptions, e.g. a branch under test
     schema: main
 overrides:                            # any template variable, set explicitly
