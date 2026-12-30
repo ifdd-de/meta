@@ -42,6 +42,18 @@ class Installation:
     ca_file: Path | None  # the local CA (browser tests)
     ca_files: tuple[Path, ...] = ()  # everything the host trusts: local CA and ca_certs
 
+    @property
+    def port(self) -> int:
+        """HTTPS port of the public URLs; before proxy had the variable it was 443."""
+        return int(self.variables.get("ifdd_proxy_public_port", "443"))
+
+    def base_url(self, variable: str) -> str:
+        """A URL variable as it is, a host variable as https://host, with the port unless 443."""
+        value = self.variables[variable]
+        if not variable.endswith("_host"):
+            return value
+        return f"https://{value}" if self.port == 443 else f"https://{value}:{self.port}"
+
     def has(self, *services: str) -> bool:
         """The services run here (instances of this installation)."""
         return all(service in self.paths for service in services)

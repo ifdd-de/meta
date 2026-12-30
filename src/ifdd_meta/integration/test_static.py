@@ -26,7 +26,7 @@ def test_model_source_as_yaml_with_cors(installation, http):
     """model (26.11.6 and later): the LinkML sources as application/yaml (RFC 9512)."""
     if not installation.has("model"):
         pytest.skip("no model instance")
-    url = f"https://{installation.variables['ifdd_model_host']}{MODEL_SOURCE}"
+    url = installation.base_url("ifdd_model_host") + MODEL_SOURCE
     answer = http.get(url, headers={"Origin": "https://elsewhere.example.org"})
     assert answer.status_code == 200, url
     assert answer.headers.get("content-type", "").startswith("application/yaml"), url

@@ -37,10 +37,14 @@ default_context:
   ifdd_proxy_host: "proxy.demo.grid.example.ifdd.de"
   # User of the Traefik dashboard; its password is generated into proxy/.env
   ifdd_proxy_dashboard_user: "admin"
-  # Published HTTP port on the Docker host
+  # Published HTTP port on the Docker host (derived)
   ifdd_proxy_port: "80"
-  # Published HTTPS port on the Docker host
+  # Published HTTPS port on the Docker host (derived)
   ifdd_proxy_tls_port: "443"
+  # HTTPS port of the public URLs; Traefik listens on it inside the network too (derived)
+  ifdd_proxy_public_port: "443"
+  # Containers Traefik sees (constraints of its Docker provider; empty = all); set with prefix (derived)
+  ifdd_proxy_docker_constraints: ""
 
   # --- Operation ---
   # Tag of the upstream image traefik
@@ -269,6 +273,10 @@ default_context:
   ifdd_be_enable_auth: "y"
   # Keep replaced versions as history (y) or delete them (n)
   ifdd_be_enable_versioning: "y"
+  # y: report every request with person and client to an OpenTelemetry collector
+  ifdd_be_enable_otel: "n"
+  # Base URL of the collector (OTLP over HTTP), e.g. http://otel-collector:4318
+  ifdd_be_otlp_endpoint: ""
   # REST path segment -> aspect as JSON, in single quotes (shared: ct)
   ifdd_be_aspects: '{"products": "product", "functions": "function", "locations": "location", "organisations": "organisation"}'
 
@@ -279,6 +287,10 @@ default_context:
   ifdd_be_role_nodes_write: "ifdd_nodes_rw"
   # Role for /prot_version (logged in, no domain permissions; keycloak creates it under this name)
   ifdd_be_role_public: "ifdd_public"
+  # Role for erasing a document with its history (keycloak creates it, granted to nobody)
+  ifdd_be_role_nodes_erase: "ifdd_nodes_erase"
+  # Role for reading names by @id, e.g. for the UI of another backend (keycloak creates it, granted to nobody)
+  ifdd_be_role_names_read: "ifdd_names_ro"
   # Root of the context names: context pattern for every domain context
   # (client role with a dot); pattern of the development user of be, role
   # and group ctx_<root> in keycloak (shared: be, keycloak, ts-api) (derived)
@@ -324,6 +336,8 @@ default_context:
   ifdd_ui_aspects: '["product", "function", "location", "organisation", "project"]'
   # Show the graph tab (explorer)
   ifdd_ui_show_explorer: "n"
+  # Other backends whose objects this one refers to, as a JSON list of url, ui and title
+  ifdd_ui_other_backends: "[]"
   # Deprecated: TLS labels on a router replace the proxy's TLS settings
   ifdd_ui_enable_tls: "n"
   # Deprecated: Let's Encrypt labels on the router, same reason

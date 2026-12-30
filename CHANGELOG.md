@@ -4,6 +4,30 @@ The version scheme follows the other IFDD repositories: `YY.MM.XY`, X is the
 variant (0 development/demo, 1 first production variant, …), Y the attempt;
 releases before 26.11.11 followed `YY.MM.N`.
 
+## [26.12.13] - 2026-12-31
+
+- Version aligned across all ifdd-de repositories (26.12.13); demo, examples
+  of the stages and the update test (from v26.12.12) follow.
+- New variables in `defaults.yaml`: `ifdd_be_enable_otel` (default `n`) and
+  `ifdd_be_otlp_endpoint`, for the template be.
+- New variables in `defaults.yaml`: `ifdd_be_role_nodes_erase` and
+  `ifdd_be_role_names_read`, shared by the templates be and keycloak.
+- `ifdd_ui_other_backends`: backends whose objects the UI links to. For entries
+  with `realm` the UI asks for the names over there; `ifdd_proxy_csp_ui` then
+  allows these origins and the hidden sign-in frame of the UI. Needs the
+  template ui with this variable.
+- `prefix` in the description keeps several installations on one Docker host
+  apart: it stands before every project slug and network and limits the proxy
+  to the compose projects with it. Needs the template proxy with
+  `ifdd_proxy_docker_constraints`, a new variable in `defaults.yaml`.
+- `hosts.port` and `hosts.http_port` in the description set the ports of an
+  installation. The HTTPS port then stands in every derived URL. Needs the
+  templates proxy (`ifdd_proxy_public_port`) and keycloak that take a port.
+  Without the new keys every value stays the same.
+- New variable in `defaults.yaml`: `ifdd_proxy_public_port`.
+- Integration tests of proxy, model and lab use the HTTPS port of the
+  installation.
+
 ## [26.12.12] - 2026-12-13
 
 - Version aligned across all ifdd-de repositories (26.12.12); demo, examples

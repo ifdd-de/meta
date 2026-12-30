@@ -61,7 +61,7 @@ print(json.dumps(result))
 def lab(installation):
     if not installation.has("lab", "keycloak", "be", "proxy", "schema"):
         pytest.skip("needs lab, keycloak, be, proxy and schema")
-    return f"https://{installation.variables['ifdd_lab_host']}"
+    return installation.base_url("ifdd_lab_host")
 
 
 @pytest.fixture(scope="module")

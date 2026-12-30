@@ -64,6 +64,7 @@ def compile_description(description: Description, defaults: str | None = None) -
     values: dict[str, str | list[str]] = yaml.safe_load(text)["default_context"]
 
     # Derived values see the overrides (e.g. a renamed lab network); overrides still win.
+    values.update(_prefixed(description.prefix, values))
     derived = derive(description, {**values, **description.overrides})
     values.update(derived)
     unknown = sorted(set(description.overrides) - set(values))
@@ -100,25 +101,49 @@ def compile_description(description: Description, defaults: str | None = None) -
     )
 
 
+def _prefixed(prefix: str, values: dict) -> dict[str, str]:
+    """Names on the Docker host that carry the prefix of the installation.
+
+    The slug names the directory, thereby the compose project, the image and the
+    Traefik router of an instance; without a prefix a second installation on the
+    same host would replace the containers of the first one. Its proxy sees only
+    the containers of the compose projects with the prefix.
+    """
+    if not prefix:
+        return {}
+    named = {k: f"{prefix}-{v}" for k, v in values.items() if k.endswith(("_prj_slug", "_network"))}
+    pattern = f"LabelRegex(`com.docker.compose.project`, `^{prefix}-`)"
+    return {**named, "ifdd_proxy_docker_constraints": pattern}
+
+
 def derive(description: Description, values: dict) -> dict[str, str]:
     """Values computed from the description (marked "derived" in the defaults)."""
     d = description
     host = d.host
     services = set(d.services)
-    realm_url = f"https://{host('id')}/realms/{d.realm}"
+    realm_url = f"{d.url('id')}/realms/{d.realm}"
     endpoint = f"{realm_url}/protocol/openid-connect"
-    url = {label: f"https://{host(label)}" for label in HOST_LABELS.values()}
+    url = {label: d.url(label) for label in HOST_LABELS.values()}
     gate_on = "wf" in services and values["ifdd_wf_enable_sso"] == "y"
     backend_client = values["ifdd_oidc_backend_client_id"]
     proxy_slug = _render(values["ifdd_proxy_prj_slug"], values)
 
     internal = _internal_hosts(d)
-    origins_ui = " ".join([url["id"], url["rest"], url["type"], url["unit"]])
+    other_realms, other_backends = _other_backends(values["ifdd_ui_other_backends"])
+    own = [url["id"], url["rest"], url["type"], url["unit"]]
+    origins_ui = " ".join(dict.fromkeys([*own, *other_realms, *other_backends]))
+    # with other backends the UI frames a page of its own: the hidden sign-in over there ends in it
+    framed_by = "'self'" if other_realms else "'none'"
+    frames = [url["id"], *other_realms, *(["'self'"] if other_realms else [])]
+    frames_ui = " ".join(dict.fromkeys(frames))
     return {
         # hosts and URLs
         "ifdd_proxy_internal_hosts": ", ".join(internal),
         "ifdd_proxy_host": host(DASHBOARD_LABEL),
-        "ifdd_keycloak_host": host("id"),
+        "ifdd_proxy_port": str(d.http_port),
+        "ifdd_proxy_tls_port": str(d.port),
+        "ifdd_proxy_public_port": str(d.port),
+        "ifdd_keycloak_host": d.netloc("id"),  # as in the realm URL
         "ifdd_be_host": host("rest"),
         "ifdd_be_url": url["rest"],
         "ifdd_ui_host": host("ui"),
@@ -176,11 +201,28 @@ def derive(description: Description, values: dict) -> dict[str, str]:
             f"connect-src 'self' {url['id']}; worker-src 'self' blob:"
         ),
         "ifdd_proxy_csp_ui": (
-            f"default-src 'self'; frame-ancestors 'none'; frame-src {url['id']}; "
+            f"default-src 'self'; frame-ancestors {framed_by}; "
+            f"frame-src {frames_ui}; "
             "img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
             f"font-src 'self' data:; connect-src 'self' {origins_ui}"
         ),
     }
+
+
+def _other_backends(text: str) -> tuple[list[str], list[str]]:
+    """Origins of the realms and backends that the UI asks for names (entries with a realm)."""
+    try:
+        entries = [entry for entry in json.loads(text) if entry.get("realm")]
+        realms, backends = ([entry[key] for entry in entries] for key in ("realm", "url"))
+    except (ValueError, AttributeError, KeyError, TypeError) as error:
+        raise CompileError(
+            "overrides.ifdd_ui_other_backends: expected a JSON list of objects with url and ui"
+        ) from error
+
+    def origins(urls: list[str]) -> list[str]:
+        return list(dict.fromkeys("/".join(url.split("/")[:3]) for url in urls))
+
+    return origins(realms), origins(backends)
 
 
 def _local_git(description: Description) -> bool:

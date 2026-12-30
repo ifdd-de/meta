@@ -11,7 +11,14 @@ from typing import Any
 
 import yaml
 
-from .catalogue import DASHBOARD_LABEL, DEPENDENCIES, GIT_LABEL, HOST_LABELS, LOCAL_DEPENDENCIES
+from .catalogue import (
+    DASHBOARD_LABEL,
+    DEPENDENCIES,
+    GIT_LABEL,
+    HOST_LABELS,
+    LOCAL_DEPENDENCIES,
+    PORT_443_ONLY,
+)
 from .settings import DEFAULT_SERVICES, SERVICES, TLS_MODES, WF_GIT_MODES
 
 _LABEL = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
@@ -19,7 +26,7 @@ _REALM = re.compile(r"[a-z0-9][a-z0-9_-]*")
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 _TOP = {
     "installation", "hosts", "tls", "contact", "realm", "extra_realms",
-    "context_root", "services", "templates", "overrides", "wf_git", "ca_certs", "files",
+    "context_root", "services", "templates", "overrides", "wf_git", "ca_certs", "files", "prefix",
     "protected",
 }  # fmt: skip
 _BLOCK_KEYS = {"host", "external", "ref"}
@@ -60,11 +67,23 @@ class Description:
     files: tuple[tuple[str, str], ...] = ()
     #: a stage: down --purge and rebuild refuse
     protected: bool = False
+    #: HTTPS port of the public URLs and published HTTP port (hosts.port, hosts.http_port)
+    port: int = 443
+    http_port: int = 80
+    #: prefix of project names and networks, for several installations on one Docker host
+    prefix: str = ""
 
     def host(self, label: str) -> str:
         if label in self.names:
             return self.names[label]
         return f"{label}.{self.suffix}" if self.suffix else label
+
+    def netloc(self, label: str) -> str:
+        """Host and, unless it is 443, the port: what stands in a URL."""
+        return self.host(label) if self.port == 443 else f"{self.host(label)}:{self.port}"
+
+    def url(self, label: str) -> str:
+        return f"https://{self.netloc(label)}"
 
 
 def load(path: Path) -> Description:
@@ -91,8 +110,14 @@ def load(path: Path) -> Description:
         raise DescriptionError(f"{path}: installation must be a lower-case name: {installation!r}")
 
     hosts = data.get("hosts") or {}
-    if not isinstance(hosts, dict) or set(hosts) - {"suffix"}:
-        raise DescriptionError(f"{path}: hosts takes only 'suffix'")
+    if not isinstance(hosts, dict) or set(hosts) - {"suffix", "port", "http_port"}:
+        raise DescriptionError(f"{path}: hosts takes only 'suffix', 'port' and 'http_port'")
+    port, http_port = (_port(path, hosts, k, d) for k, d in (("port", 443), ("http_port", 80)))
+    if port == http_port:
+        raise DescriptionError(f"{path}: hosts.port and hosts.http_port must differ")
+    prefix = data.get("prefix", "")
+    if not isinstance(prefix, str) or (prefix and not _LABEL.fullmatch(prefix)):
+        raise DescriptionError(f"{path}: prefix must be a lower-case name: {prefix!r}")
     suffix = hosts.get("suffix") or ""
     if not isinstance(suffix, str) or (suffix and not _is_domain(suffix)):
         raise DescriptionError(f"{path}: hosts.suffix must be a domain name or empty: {suffix!r}")
@@ -162,6 +187,7 @@ def load(path: Path) -> Description:
         )
     _check_hosts(path, services, external, names, suffix, wf_git)
     _check_dependencies(path, services, external)
+    _check_port(path, port, tls, services)
 
     overrides = data.get("overrides") or {}
     if not isinstance(overrides, dict):
@@ -189,7 +215,30 @@ def load(path: Path) -> Description:
         ca_certs=tuple(ca_certs),
         files=tuple(files),
         protected=protected,
+        port=port,
+        http_port=http_port,
+        prefix=prefix,
     )
+
+
+def _port(path: Path, hosts: dict, key: str, default: int) -> int:
+    value = hosts.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 65535:
+        raise DescriptionError(f"{path}: hosts.{key} must be a port number: {value!r}")
+    return value
+
+
+def _check_port(path: Path, port: int, tls: str, services: list[str]) -> None:
+    """What needs port 443: Let's Encrypt and the services with a host variable only."""
+    if port == 443:
+        return
+    if tls == "letsencrypt":
+        raise DescriptionError(f"{path}: hosts.port: tls letsencrypt needs port 443")
+    fixed = [s for s in PORT_443_ONLY if s in services]
+    if fixed:
+        raise DescriptionError(
+            f"{path}: hosts.port: {', '.join(fixed)} build their URLs without a port; use 443"
+        )
 
 
 def _service_list(path: Path, services: Any, raw_refs: Any) -> tuple[list[str], dict[str, str]]:
