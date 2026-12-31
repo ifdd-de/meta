@@ -82,7 +82,7 @@ jobs:
           hosts:
             suffix: ci.test
           tls: local-ca
-          services: [proxy, keycloak, be, ui, schema, type, unit, ct, ts, ts-api, wf, lab, model]
+          services: {proxy: {}, keycloak: {}, be: {}, ui: {}, schema: {}, type: {}, unit: {}, ct: {}, ts: {}, ts-api: {}, wf: {}, lab: {}, model: {}}
           templates: $TEMPLATES
           EOF
           ifdd-meta compile ci-run/installation.yaml
@@ -287,3 +287,87 @@ jobs:
               docker volume rm "${lab}_dind-data"
             fi
           fi
+
+  # A part of the services: time series, workflows and notebooks without be,
+  # with a prefix. compile only warns that these services use be; here they
+  # have to start and answer without it.
+  without-be:
+    name: integration (without be)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SETTINGS: small/ifdd-meta.yaml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install
+        run: |
+          pip install -e .
+          git config --global user.name "ifdd-meta CI"
+          git config --global user.email "ci@example.org"
+
+      - name: Describe, compile and create
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          # The example for time series, with a prefix and two more services.
+          mkdir small
+          sed 's/^installation: .*/installation: small\nprefix: small/' \
+            docs/examples/timeseries/installation.yaml > small/installation.yaml
+          printf '  wf: {}\n  lab: {}\n' >> small/installation.yaml
+          if [ -n "$REF" ]; then
+            sed -i "s|^  ref: .*|  ref: $REF|" small/installation.yaml
+          fi
+          cat small/installation.yaml
+          ifdd-meta compile small/installation.yaml 2>&1 | tee compile.txt
+          for service in ts wf lab; do grep -q "$service uses be" compile.txt; done
+          ifdd-meta --settings "$SETTINGS" config check
+          ifdd-meta --settings "$SETTINGS" create
+
+      - name: Local setup, build and up
+        run: |
+          ifdd-meta --settings "$SETTINGS" local-setup | grep -v '^#' | bash -e
+          ifdd-meta --settings "$SETTINGS" build
+          ifdd-meta --settings "$SETTINGS" up
+          ifdd-meta --settings "$SETTINGS" status
+
+      - name: Services answer through the proxy
+        run: |
+          code() { curl -sS --cacert small/work/small-proxy/certs/ca.crt -o /dev/null -w '%{http_code}' "$1" || true; }
+          failed=
+          while read -r expected url; do
+            got=$(code "$url")
+            echo "$got $url (expected $expected)"
+            [ "$got" = "$expected" ] || failed=1
+          done <<'EOF'
+          200 https://id.demo.test/realms/ifdd/.well-known/openid-configuration
+          200 https://type.demo.test/v1/
+          200 https://unit.demo.test/v1/
+          200 https://ts.demo.test/api/health
+          200 https://ts.demo.test/tsapi/version
+          200 https://git.demo.test/api/healthz
+          302 https://wf.demo.test/
+          200 https://lab.demo.test/hub/health
+          EOF
+          [ -z "$failed" ]
+
+      - name: Integration tests
+        env:
+          IFDD_META_TESTS: write
+        run: ifdd-meta --settings "$SETTINGS" test -v
+
+      - name: Logs
+        if: failure()
+        run: |
+          ifdd-meta --settings "$SETTINGS" logs --output small/artefacts/containers || true
+          python tools/ci/show_errors.py small/work small/artefacts/containers

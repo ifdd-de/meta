@@ -52,23 +52,59 @@ uv run ifdd-meta --settings config/demo/ifdd-meta.yaml config check
 
 The description sets the installation name, a host suffix (empty: short names
 `id`, `rest`, `ui`, …), the TLS mode (`local-ca`, `letsencrypt`, `own`), a
-contact address, the realms, the context root, the services, the template
-reference (`templates.ref`, with exceptions per template under `templates.refs`
-for templates without that tag) and, under `overrides`, any template variable. Values not derived from
+contact address, the realms, the context root, the template reference
+(`templates.ref`) and the services, a block for each. Values not derived from
 it come from [`src/ifdd_meta/data/defaults.yaml`](src/ifdd_meta/data/defaults.yaml).
 Short names work for a quick local test, but not with wf in production: Java
 clients such as Kestra send no server name (SNI) for names without a dot, and
 the proxy refuses such handshakes (`sniStrict`). `compile` warns; use a suffix
-such as `ci.test`. The only example is the description of the public demo,
-[`config/demo/installation.yaml`](config/demo/installation.yaml); its host names
-lie below `example.ifdd.de`, which is reserved for examples.
+such as `ci.test`.
+
+### Services
+
+An installation has the services its description names, no more. Copy the
+example that comes closest and add or remove blocks:
+
+| Example | Services |
+|---|---|
+| [`static`](docs/examples/static/installation.yaml) | the published model: proxy, schema, type, unit |
+| [`core`](docs/examples/core/installation.yaml) | the asset data: static, keycloak, be, ui |
+| [`timeseries`](docs/examples/timeseries/installation.yaml) | proxy, keycloak, type, unit, ts, ts-api |
+| [`full`](docs/examples/full/installation.yaml) | every service |
+| [`stages`](docs/examples/stages) | three servers, see [multi-server.md](docs/multi-server.md) |
+| [`config/demo`](config/demo/installation.yaml) | the public demo; its host names lie below `example.ifdd.de`, reserved for examples |
+
+Everything about a service stands in its block:
+
+```yaml
+services:
+  proxy: {}                        # nothing special
+  be:
+    host: data.example.org         # instead of rest.<suffix>
+    ref: main                      # instead of templates.ref
+    settings:                      # template variables, without ifdd_be_
+      max_workers: 8
+  wf:
+    git: external                  # wf only: local (default) or external
+    settings:
+      docker_mode: socket          # a choice: the selected entry
+overrides:                         # variables that belong to no service here
+  ifdd_nginx_image: nginx/nginx-unprivileged:1.31
+```
+
+`compile` names the place of a mistake and, for a misspelt setting, the most
+similar one. It stops if a service needs one that is missing, and warns if a
+service only uses it (ts, wf and lab use be). The variables themselves stand in
+`cookiecutter_all.yaml`.
+
+A description in the form before 26.12.14 (`services` as a list, `wf_git`,
+`templates.refs`) stops `compile` with a list of every place to change; the
+table is in the [changelog](CHANGELOG.md).
 
 ### Services of other servers
 
-`services` can also be a mapping with one block per service. A block may set
-the host (`host:`), mark the service as running on another server
-(`external: true`) and name a template reference (`ref:`; then there is no
-`templates.refs`). An external service gets host and URLs in the variables
+A block marks a service that runs on another server with `external: true`,
+together with its `host`. An external service gets host and URLs in the variables
 file, but no instance, no proxy alias, no DNS record and no CA copy. Every
 service that a local one needs must be local or external, otherwise `compile`
 stops (ts-api needs ts on the same server). `ca_certs` lists further CA
@@ -199,7 +235,7 @@ uv run ifdd-meta --settings path/to/ifdd-meta.yaml update [--only be,ui]
 
 Later template changes reach an existing installation one way: from the
 template repositories into the instances, never back. Change the references
-in the description (`templates.ref`, `templates.refs`), run `compile`, then
+in the description (`templates.ref`, or `ref` of a service), run `compile`, then
 `update`. Per instance that is behind its reference, `update` runs
 `cruft update` and commits the result ("Update be to v26.11.2"). The result is
 what a fresh `create` at that reference gives:
@@ -260,18 +296,18 @@ deleted) and the Docker volume `<lab>_dind-data` with the homes of the lab users
 lab instance of the same name finds it again; `docker volume rm` removes it).
 
 lab (JupyterHub, `ifdd-de/lab`) is optional: an installation gets it only when
-its description lists it under `services`. `compile` then sets its Keycloak
+its description names it under `services`. `compile` then sets its Keycloak
 client (`ifdd-lab`) and lets the proxy join its internal network `lab-net`;
 without lab both stay empty. Its user image needs about 3 GB, twice with
 Docker-in-Docker. `config check` reads every template, lab too: a
 `templates.ref` must therefore exist in every template repository, or the
-missing ones need a reference under `templates.refs`. From 26.11.11 on all
+missing ones need a `ref` in their block. From 26.11.11 on all
 repositories share their release numbers.
 
-wf keeps its flows in Git. By default (`wf_git: local`) ifdd-meta runs a small
+wf keeps its flows in Git. By default (`git: local` in its block) ifdd-meta runs a small
 Gitea for that behind the proxy under the host `git`; `up` starts it before wf
 and creates the user, the repository and the token for wf. With
-`wf_git: external` the description names the repository in its overrides and
+`git: external` the settings of wf name the repository (`git_url`, …) and
 `IFDD_META_WF_GIT_TOKEN` (environment or `.env`) goes into wf as
 `SECRET_GIT_TOKEN`.
 

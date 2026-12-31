@@ -1,4 +1,9 @@
-"""The short description of an installation that ``ifdd-meta compile`` reads."""
+"""The short description of an installation that ``ifdd-meta compile`` reads.
+
+Everything about a service stands in its block below ``services``; a service without
+a block does not exist. ``overrides`` is for the variables that belong to no service of
+the installation. ``_outdated`` names the places of the form before 26.12.14.
+"""
 
 from __future__ import annotations
 
@@ -11,18 +16,20 @@ from typing import Any
 
 import yaml
 
-from .catalogue import CATALOGUE, DASHBOARD_LABEL, GIT_LABEL, SERVICES
-from .settings import DEFAULT_SERVICES, TLS_MODES, WF_GIT_MODES
+from .catalogue import CATALOGUE, DASHBOARD_LABEL, GIT_LABEL, SERVICES, owner, prefix
+from .settings import TLS_MODES, WF_GIT_MODES
 
 _LABEL = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 _REALM = re.compile(r"[a-z0-9][a-z0-9_-]*")
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 _TOP = {
     "installation", "hosts", "tls", "contact", "realm", "extra_realms",
-    "context_root", "services", "templates", "overrides", "wf_git", "ca_certs", "files", "prefix",
+    "context_root", "services", "templates", "overrides", "ca_certs", "files", "prefix",
     "protected",
 }  # fmt: skip
-_BLOCK_KEYS = {"host", "external", "ref"}
+_BLOCK_KEYS = {"host", "external", "ref", "settings"}
+#: Only in the block of wf: where its flows live (WF_GIT_MODES).
+_WF_KEYS = {"git"}
 #: Targets of files: that keycloak/realm/build_realm.py turns into realm import files.
 REALM_VALUES = "keycloak/realm/values_*.toml"
 #: Targets that files: must not write: made by create (.env from the *.dist file,
@@ -46,9 +53,12 @@ class Description:
     context_root: str
     services: tuple[str, ...]
     ref: str
-    overrides: dict[str, str | list[str]] = field(default_factory=dict)
+    #: variable -> value, from the settings of the blocks and from overrides
+    overrides: dict[str, str] = field(default_factory=dict)
+    #: variable -> where the description sets it, for messages
+    places: dict[str, str] = field(default_factory=dict)
     wf_git: str = "local"
-    #: service -> Git reference, for templates without a tag of ``ref``.
+    #: service -> Git reference (ref of its block), for templates without a tag of ``ref``
     refs: dict[str, str] = field(default_factory=dict)
     #: host label -> full name (host of a service block); others use the suffix.
     names: dict[str, str] = field(default_factory=dict)
@@ -88,6 +98,12 @@ def load(path: Path) -> Description:
         raise DescriptionError(f"{path}: not valid YAML: {error}") from None
     if not isinstance(data, dict):
         raise DescriptionError(f"{path}: expected a mapping at the top level")
+    outdated = _outdated(data)
+    if outdated:
+        raise DescriptionError(
+            f"{path}: this is the form before 26.12.14; change these places:\n"
+            + "\n".join(f"  {line}" for line in outdated)
+        )
     unknown = set(data) - _TOP
     if unknown:
         raise DescriptionError(f"{path}: unknown keys: {', '.join(sorted(unknown))}")
@@ -136,22 +152,14 @@ def load(path: Path) -> Description:
         raise DescriptionError(f"{path}: context_root must be a lower-case dotted name")
 
     templates = data.get("templates") or {}
-    if not isinstance(templates, dict) or set(templates) - {"ref", "refs"}:
-        raise DescriptionError(f"{path}: templates takes only 'ref' and 'refs'")
+    if not isinstance(templates, dict) or set(templates) - {"ref"}:
+        raise DescriptionError(f"{path}: templates takes only 'ref'")
     ref = templates.get("ref", "main")
     if not isinstance(ref, str) or not ref.strip():
         raise DescriptionError(f"{path}: templates.ref must be a non-empty text")
 
-    raw_services = data.get("services", list(DEFAULT_SERVICES))
-    if isinstance(raw_services, dict):
-        if "refs" in templates:
-            raise DescriptionError(
-                f"{path}: with service blocks, put each ref into its block, not templates.refs"
-            )
-        services, external, names, refs = _blocks(path, raw_services)
-    else:
-        services, refs = _service_list(path, raw_services, templates.get("refs") or {})
-        external, names = [], {}
+    blocks = _blocks(path, data.get("services"))
+    services, external, names = blocks.services, blocks.external, blocks.names
 
     ca_certs = data.get("ca_certs") or []
     if not isinstance(ca_certs, list) or not all(isinstance(c, str) and c for c in ca_certs):
@@ -161,12 +169,6 @@ def load(path: Path) -> Description:
             raise DescriptionError(f"{path}: ca_certs: file not found: {cert}")
     if len({Path(c).stem for c in ca_certs}) != len(ca_certs):
         raise DescriptionError(f"{path}: ca_certs: file names must differ")
-
-    wf_git = data.get("wf_git", "local")
-    if wf_git not in WF_GIT_MODES:
-        raise DescriptionError(
-            f"{path}: wf_git must be one of {', '.join(WF_GIT_MODES)}: {wf_git!r}"
-        )
 
     protected = data.get("protected", False)
     if not isinstance(protected, bool):
@@ -178,16 +180,17 @@ def load(path: Path) -> Description:
         raise DescriptionError(
             f"{path}: tls letsencrypt needs public names: hosts.suffix or a host per service"
         )
-    _check_hosts(path, services, external, names, suffix, wf_git)
+    _check_hosts(path, services, external, names, suffix, blocks.wf_git)
     _check_dependencies(path, services, external)
     _check_port(path, port, tls, services)
 
     overrides = data.get("overrides") or {}
     if not isinstance(overrides, dict):
         raise DescriptionError(f"{path}: overrides must be a mapping")
-    clean: dict[str, str | list[str]] = {}
+    values, places = dict(blocks.settings), dict(blocks.places)
     for key, value in overrides.items():
-        clean[str(key)] = _override_value(path, str(key), value)
+        places[str(key)] = f"overrides.{key}"
+        values[str(key)] = _value(path, places[str(key)], value)
 
     return Description(
         path=path,
@@ -200,9 +203,10 @@ def load(path: Path) -> Description:
         context_root=context_root,
         services=tuple(s for s in SERVICES if s in services),
         ref=ref.strip(),
-        overrides=clean,
-        wf_git=wf_git,
-        refs={s: refs[s] for s in SERVICES if s in refs},
+        overrides=values,
+        places=places,
+        wf_git=blocks.wf_git,
+        refs={s: blocks.refs[s] for s in SERVICES if s in blocks.refs},
         names=names,
         external=tuple(s for s in SERVICES if s in external),
         ca_certs=tuple(ca_certs),
@@ -234,36 +238,64 @@ def _check_port(path: Path, port: int, tls: str, services: list[str]) -> None:
         )
 
 
-def _service_list(path: Path, services: Any, raw_refs: Any) -> tuple[list[str], dict[str, str]]:
-    """The short form: a list of local services, refs in templates.refs."""
-    if not isinstance(services, list) or not services:
-        raise DescriptionError(f"{path}: services must be a list or a mapping of service blocks")
-    unknown = [s for s in services if s not in SERVICES]
-    if unknown:
-        raise DescriptionError(f"{path}: unknown services: {', '.join(map(str, unknown))}")
-    if len(set(services)) != len(services):
-        raise DescriptionError(f"{path}: services must not repeat")
-    if not isinstance(raw_refs, dict):
-        raise DescriptionError(f"{path}: templates.refs must be a mapping service: ref")
-    refs = {}
-    for service, service_ref in raw_refs.items():
-        if service not in SERVICES:
-            raise DescriptionError(f"{path}: templates.refs: unknown service {service!r}")
-        if not isinstance(service_ref, str) or not service_ref.strip():
-            raise DescriptionError(f"{path}: templates.refs.{service} must be a non-empty text")
-        refs[service] = service_ref.strip()
-    return services, refs
+def _outdated(data: dict) -> list[str]:
+    """Every place in the form before 26.12.14, each with what to write instead."""
+    lines = []
+    services = data.get("services")
+    if isinstance(services, list):
+        blocks = " ".join(f"{service}: {{}}," for service in services).rstrip(",")
+        lines.append(f"services: write a block per service, one per line: {blocks}")
+    named = set(map(str, services)) if isinstance(services, list | dict) else set(SERVICES)
+    if "wf_git" in data:
+        lines.append(f"wf_git: write services.wf.git: {data['wf_git']}")
+    templates = data.get("templates")
+    refs = templates.get("refs") if isinstance(templates, dict) else None
+    if isinstance(refs, dict):
+        lines += [f"templates.refs.{s}: write services.{s}.ref: {ref}" for s, ref in refs.items()]
+    elif isinstance(templates, dict) and "refs" in templates:
+        lines.append("templates.refs: write ref: in the block of each service")
+    overrides = data.get("overrides")
+    for variable, value in overrides.items() if isinstance(overrides, dict) else ():
+        service = owner(str(variable))
+        if service in named:
+            key = str(variable).removeprefix(prefix(service))
+            place = "host" if key == "host" else f"settings.{key}"
+            chosen = f": {value[0]} (only the selected entry)" if isinstance(value, list) else ""
+            lines.append(f"overrides.{variable}: write services.{service}.{place}{chosen}")
+    return lines
 
 
-def _blocks(path: Path, raw: dict) -> tuple[list[str], list[str], dict[str, str], dict[str, str]]:
-    """The block form: one block per service with host, external and ref."""
-    services, external, names, refs = [], [], {}, {}
+@dataclass
+class _Blocks:
+    """What the blocks below ``services`` say."""
+
+    services: list[str] = field(default_factory=list)
+    external: list[str] = field(default_factory=list)
+    names: dict[str, str] = field(default_factory=dict)
+    refs: dict[str, str] = field(default_factory=dict)
+    settings: dict[str, str] = field(default_factory=dict)
+    places: dict[str, str] = field(default_factory=dict)
+    wf_git: str = "local"
+
+
+def _blocks(path: Path, raw: Any) -> _Blocks:
+    """One block per service with host, external, ref and settings."""
+    if not raw:
+        raise DescriptionError(
+            f"{path}: services: name every service of the installation in a block of its own, "
+            "e.g. 'proxy: {}'; docs/examples/ has descriptions to copy"
+        )
+    if not isinstance(raw, dict):
+        raise DescriptionError(f"{path}: services must be a mapping of service blocks")
+    found = _Blocks()
     for name, block in raw.items():
         where = f"{path}: services.{name}"
         block = {} if block is None else block
         if not isinstance(block, dict):
-            raise DescriptionError(f"{where}: expected a block (host, external, ref) or {{}}")
-        unknown = set(block) - _BLOCK_KEYS
+            raise DescriptionError(f"{where}: expected a block ({', '.join(_BLOCK_KEYS)}) or {{}}")
+        if name != GIT_LABEL and name not in SERVICES:
+            raise DescriptionError(f"{where}: unknown service")
+        unknown = set(block) - _BLOCK_KEYS - (_WF_KEYS if name == "wf" else set())
         if unknown:
             raise DescriptionError(f"{where}: unknown keys: {', '.join(sorted(map(str, unknown)))}")
         host = block.get("host")
@@ -272,10 +304,8 @@ def _blocks(path: Path, raw: dict) -> tuple[list[str], list[str], dict[str, str]
         if name == GIT_LABEL:  # the local Git server of wf: a host, nothing else
             if set(block) - {"host"} or host is None:
                 raise DescriptionError(f"{where}: the Git server of wf takes only a host")
-            names[GIT_LABEL] = host
+            found.names[GIT_LABEL] = host
             continue
-        if name not in SERVICES:
-            raise DescriptionError(f"{where}: unknown service")
         is_external = block.get("external", False)
         if not isinstance(is_external, bool):
             raise DescriptionError(f"{where}.external must be true or false")
@@ -285,15 +315,44 @@ def _blocks(path: Path, raw: dict) -> tuple[list[str], list[str], dict[str, str]
         if "ref" in block:
             if not isinstance(block["ref"], str) or not block["ref"].strip():
                 raise DescriptionError(f"{where}.ref must be a non-empty text")
-            refs[name] = block["ref"].strip()
+            found.refs[name] = block["ref"].strip()
         if host is not None:
             if not label and name != "proxy":
                 raise DescriptionError(f"{where}: {name} has no host of its own")
-            names[label or DASHBOARD_LABEL] = host
-        (external if is_external else services).append(name)
-    if not services:
+            found.names[label or DASHBOARD_LABEL] = host
+        if "git" in block:
+            if block["git"] not in WF_GIT_MODES:
+                raise DescriptionError(
+                    f"{where}.git must be one of {', '.join(WF_GIT_MODES)}: {block['git']!r}"
+                )
+            found.wf_git = block["git"]
+        _block_settings(path, name, block.get("settings"), found)
+        (found.external if is_external else found.services).append(name)
+    if not found.services:
         raise DescriptionError(f"{path}: services: no local service")
-    return services, external, names, refs
+    return found
+
+
+def _block_settings(path: Path, service: str, raw: Any, found: _Blocks) -> None:
+    """settings: the variables ifdd_<service>_<key>, written without that prefix."""
+    where = f"services.{service}.settings"
+    if raw is None:
+        return
+    if not isinstance(raw, dict):
+        raise DescriptionError(f"{path}: {where} must be a mapping")
+    for key, value in raw.items():
+        place = f"{where}.{key}"
+        if key == "host":
+            raise DescriptionError(f"{path}: {place}: write services.{service}.host")
+        if str(key).startswith("ifdd_"):
+            raise DescriptionError(f"{path}: {place}: write the name without {prefix(service)}")
+        variable = f"{prefix(service)}{key}"
+        if owner(variable) != service:
+            other = owner(variable)
+            short = variable.removeprefix(prefix(other))
+            raise DescriptionError(f"{path}: {place}: write services.{other}.settings.{short}")
+        found.settings[variable] = _value(path, place, value)
+        found.places[variable] = place
 
 
 def _files(path: Path, raw: Any, services: list[str]) -> list[tuple[str, str]]:
@@ -401,6 +460,10 @@ def _check_hosts(path, services, external, names, suffix, wf_git) -> None:
 
 def _check_dependencies(path, services, external) -> None:
     present = {*services, *external}
+    if "proxy" not in services and any(CATALOGUE[service].host for service in services):
+        raise DescriptionError(
+            f"{path}: services: proxy is missing; without it no service can be reached"
+        )
     for service in services:
         lacking = [d for d in CATALOGUE[service].needs if d not in present]
         if lacking:
@@ -420,13 +483,11 @@ def _is_domain(name: str) -> bool:
     return len(labels) >= 2 and all(_LABEL.fullmatch(label) for label in labels)
 
 
-def _override_value(path: Path, key: str, value: Any) -> str | list[str]:
+def _value(path: Path, place: str, value: Any) -> str:
     if isinstance(value, bool):
-        raise DescriptionError(f'{path}: overrides.{key}: write yes/no values in quotes, e.g. "y"')
+        raise DescriptionError(f'{path}: {place}: write yes/no values in quotes, e.g. "y"')
     if isinstance(value, int | float):
         return str(value)
     if isinstance(value, str):
         return value
-    if isinstance(value, list) and value and all(isinstance(v, str) for v in value):
-        return list(value)
-    raise DescriptionError(f"{path}: overrides.{key}: expected a text or a list of texts")
+    raise DescriptionError(f"{path}: {place}: expected a text or a number")

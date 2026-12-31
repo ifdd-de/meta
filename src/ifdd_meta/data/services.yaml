@@ -3,7 +3,9 @@
 # configuration of an installation. The start order is START in services.py.
 #
 # host            first label of its public host name; missing: no host of its own
-# needs           services it calls; compile stops unless each is local or external
+# needs           services it cannot work without; compile stops unless each is
+#                 local or external
+# uses            services it calls if they are there; compile only warns
 # needs_local     services it needs on the same server
 # skip            paths `cruft update` must not touch, as the template READMEs
 #                 and docs recommend
@@ -82,7 +84,8 @@ ct:
 
 ts:
   host: ts
-  needs: [keycloak, be]
+  needs: [keycloak]
+  uses: [be]                         # second data source of Grafana
   skip: [.env, secrets, grafana/dashboards/private]
   trusts_ca: true
   pull_only: true
@@ -103,7 +106,8 @@ ts-api:                              # below the host of ts
 
 wf:
   host: wf
-  needs: [keycloak, be]
+  needs: [keycloak]
+  uses: [be]                         # URL for the flows
   skip: [.env, secrets, certs]
   trusts_ca: true
   port_443_only: true
@@ -115,7 +119,8 @@ wf:
 
 lab:
   host: lab
-  needs: [keycloak, be]
+  needs: [keycloak]
+  uses: [be]                         # URL for the helper of the notebooks
   skip: [.env, secrets, certs, hub/config.d]
   trusts_ca: true
   port_443_only: true

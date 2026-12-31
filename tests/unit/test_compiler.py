@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from descriptions import services
 
 from ifdd_meta import compiler, settings
 from ifdd_meta.description import load
@@ -21,7 +22,7 @@ def defaults() -> dict:
 
 def test_short_names_reproduce_the_defaults(tmp_path):
     """The defaults are the values for short host names and a local CA."""
-    result = compiler.compile_description(describe(tmp_path, "installation: ci\n"))
+    result = compiler.compile_description(describe(tmp_path, "installation: ci\n" + services()))
     assert result.values == defaults()
 
 
@@ -37,7 +38,7 @@ def test_public_names_with_lets_encrypt(tmp_path):
         describe(
             tmp_path,
             "installation: demo\nhosts:\n  suffix: a.example.org\ntls: letsencrypt\n"
-            "contact: ops@example.org\nrealm: r1\nextra_realms: [r2, r3]\n" + files,
+            "contact: ops@example.org\nrealm: r1\nextra_realms: [r2, r3]\n" + files + services(),
         )
     )
     v = result.values
@@ -75,7 +76,9 @@ def test_public_names_with_lets_encrypt(tmp_path):
 def test_without_wf_there_is_no_login_gate(tmp_path):
     result = compiler.compile_description(
         describe(
-            tmp_path, "installation: x\nservices: [proxy, keycloak, be, ui, schema, type, unit]\n"
+            tmp_path,
+            "installation: x\n"
+            + services("proxy", "keycloak", "be", "ui", "schema", "type", "unit"),
         )
     )
     assert result.values["ifdd_proxy_enable_oauth2_proxy"] == "n"
@@ -93,7 +96,8 @@ def test_without_wf_there_is_no_login_gate(tmp_path):
 
 
 def test_template_refs_reach_the_settings_file(tmp_path):
-    text = "installation: x\ntemplates:\n  ref: v26.11.2\n  refs:\n    ts: v26.11.1\n    be: main\n"
+    text = "installation: x\ntemplates:\n  ref: v26.11.2\n"
+    text += services("proxy", "keycloak", "schema", ts="ref: v26.11.1", be="ref: main")
     result = compiler.compile_description(describe(tmp_path, text))
     settings = yaml.safe_load(result.files["ifdd-meta.yaml"])
     # in catalogue order, whatever the order of the description
@@ -103,37 +107,26 @@ def test_template_refs_reach_the_settings_file(tmp_path):
         "refs": {"be": "main", "ts": "v26.11.1"},
     }
     assert list(settings["templates"]["refs"]) == ["be", "ts"]
-    plain = compiler.compile_description(describe(tmp_path, "installation: x\n"))
+    plain = compiler.compile_description(describe(tmp_path, "installation: x\n" + services()))
     assert "refs" not in yaml.safe_load(plain.files["ifdd-meta.yaml"])["templates"]
 
 
-def test_overrides_win_and_are_checked(tmp_path):
+def test_settings_and_overrides_win(tmp_path):
     result = compiler.compile_description(
         describe(
             tmp_path,
-            "installation: x\noverrides:\n  ifdd_ts_retention: 1y\n"
-            "  ifdd_wf_docker_mode: [socket, dind]\n",
+            "installation: x\noverrides: {ifdd_nginx_image: nginx:1}\n"
+            + services(ts="settings: {retention: 1y}", wf="settings: {docker_mode: socket}"),
         )
     )
     assert result.values["ifdd_ts_retention"] == "1y"
     assert result.values["ifdd_wf_docker_mode"] == ["socket", "dind"]
-    with pytest.raises(compiler.CompileError, match="unknown variables: ifdd_nope"):
-        compiler.compile_description(
-            describe(tmp_path, "installation: x\noverrides:\n  ifdd_nope: a\n")
-        )
-    with pytest.raises(compiler.CompileError, match="same entries"):
-        compiler.compile_description(
-            describe(tmp_path, "installation: x\noverrides:\n  ifdd_wf_docker_mode: [socket]\n")
-        )
-    with pytest.raises(compiler.CompileError, match="expected a list"):
-        compiler.compile_description(
-            describe(tmp_path, "installation: x\noverrides:\n  ifdd_wf_docker_mode: socket\n")
-        )
+    assert result.values["ifdd_nginx_image"] == "nginx:1"
 
 
 def test_generated_settings_file_is_valid(tmp_path):
     result = compiler.compile_description(
-        describe(tmp_path, "installation: x\ntemplates:\n  ref: v26.11.1\n")
+        describe(tmp_path, "installation: x\ntemplates:\n  ref: v26.11.1\n" + services())
     )
     out = tmp_path / "out"
     compiler.write(result, out)
@@ -146,7 +139,7 @@ def test_generated_settings_file_is_valid(tmp_path):
 
 
 def test_differences_finds_missing_and_changed_files(tmp_path):
-    result = compiler.compile_description(describe(tmp_path, "installation: x\n"))
+    result = compiler.compile_description(describe(tmp_path, "installation: x\n" + services()))
     out = tmp_path / "out"
     assert set(compiler.differences(result, out)) == set(compiler.OUTPUT_FILES)
     compiler.write(result, out)
@@ -162,7 +155,7 @@ def test_the_demo_files_of_the_repository_are_up_to_date():
 
 def test_local_git_server_for_wf(tmp_path):
     result = compiler.compile_description(
-        describe(tmp_path, "installation: x\nhosts:\n  suffix: a.example.org\n")
+        describe(tmp_path, "installation: x\nhosts:\n  suffix: a.example.org\n" + services())
     )
     v = result.values
     assert v["ifdd_wf_git_url"] == "https://git.a.example.org/kestra/flows.git"
@@ -183,9 +176,11 @@ def test_external_git_server_for_wf(tmp_path):
     result = compiler.compile_description(
         describe(
             tmp_path,
-            "installation: x\nwf_git: external\noverrides:\n"
-            "  ifdd_wf_git_url: https://git.example.org/team/flows.git\n"
-            "  ifdd_wf_git_username: bot\n",
+            "installation: x\n"
+            + services(
+                wf="git: external, settings: {git_username: bot, "
+                "git_url: 'https://git.example.org/team/flows.git'}"
+            ),
         )
     )
     assert result.values["ifdd_wf_git_url"] == "https://git.example.org/team/flows.git"
@@ -195,16 +190,18 @@ def test_external_git_server_for_wf(tmp_path):
 
 
 def test_warning_for_short_names_with_wf(tmp_path):
-    assert compiler.compile_description(describe(tmp_path, "installation: x\n")).warnings
-    with_suffix = "installation: x\nhosts:\n  suffix: ci.test\n"
+    assert compiler.compile_description(
+        describe(tmp_path, "installation: x\n" + services())
+    ).warnings
+    with_suffix = "installation: x\nhosts:\n  suffix: ci.test\n" + services()
     assert not compiler.compile_description(describe(tmp_path, with_suffix)).warnings
-    without_wf = "installation: x\nservices: [proxy, keycloak, be, schema]\n"
+    without_wf = "installation: x\n" + services("proxy", "keycloak", "be", "schema")
     assert not compiler.compile_description(describe(tmp_path, without_wf)).warnings
 
 
 def test_local_ca_with_a_suffix_gives_an_etc_hosts_block(tmp_path):
     """A test machine with names like id.demo.test: no DNS, a block for /etc/hosts."""
-    text = "installation: notebook\nhosts:\n  suffix: demo.test\ntls: local-ca\n"
+    text = "installation: notebook\nhosts:\n  suffix: demo.test\ntls: local-ca\n" + services()
     lines = compiler.compile_description(describe(tmp_path, text)).files["hosts.txt"].splitlines()
     begin, end = compiler.hosts_markers("notebook")
     assert lines[0] == begin and lines[-1] == end  # the whole file is the block
@@ -218,16 +215,15 @@ def test_local_ca_with_a_suffix_gives_an_etc_hosts_block(tmp_path):
 
 
 def test_public_names_with_own_certificates_give_dns_records(tmp_path):
-    text = "installation: x\nhosts:\n  suffix: a.example.org\ntls: own\n"
+    text = "installation: x\nhosts:\n  suffix: a.example.org\ntls: own\n" + services()
     hosts = compiler.compile_description(describe(tmp_path, text)).files["hosts.txt"]
     assert "127.0.0.1" not in hosts and "BEGIN" not in hosts
     assert hosts.splitlines()[-1] == "git.a.example.org"
 
 
 def test_lab_gets_its_client_network_and_host(tmp_path):
-    text = (
-        "installation: x\nhosts:\n  suffix: a.test\nservices: [proxy, keycloak, be, schema, lab]\n"
-    )
+    text = "installation: x\nhosts:\n  suffix: a.test\n"
+    text += services("proxy", "keycloak", "be", "schema", "lab")
     v = compiler.compile_description(describe(tmp_path, text)).values
     assert v["ifdd_keycloak_lab_client_id"] == "ifdd-lab"
     assert v["ifdd_proxy_extra_networks"] == v["ifdd_lab_network"] == "lab-net"
@@ -239,7 +235,7 @@ def test_lab_gets_its_client_network_and_host(tmp_path):
 
 
 def test_without_lab_no_client_and_no_network(tmp_path):
-    text = "installation: x\nhosts:\n  suffix: a.test\n"
+    text = "installation: x\nhosts:\n  suffix: a.test\n" + services()
     v = compiler.compile_description(describe(tmp_path, text)).values
     assert v["ifdd_keycloak_lab_client_id"] == ""
     assert v["ifdd_proxy_extra_networks"] == ""
@@ -248,17 +244,15 @@ def test_without_lab_no_client_and_no_network(tmp_path):
 
 def test_keycloak_and_be_share_the_role_names(tmp_path):
     """Since 26.12.11 keycloak takes the role names of be: no own variables left."""
-    text = "installation: x\noverrides:\n  ifdd_be_role_public: example_public\n"
+    text = "installation: x\n" + services(be="settings: {role_public: example_public}")
     v = compiler.compile_description(describe(tmp_path, text)).values
     assert v["ifdd_be_role_public"] == "example_public"
     assert "ifdd_keycloak_role_public" not in v and "ifdd_keycloak_role_nodes_write" not in v
 
 
 def test_a_renamed_lab_network_reaches_the_proxy(tmp_path):
-    text = (
-        "installation: x\nservices: [proxy, keycloak, be, schema, lab]\n"
-        "overrides:\n  ifdd_lab_network: other-net\n"
-    )
+    text = "installation: x\n"
+    text += services("proxy", "keycloak", "be", "schema", lab="settings: {network: other-net}")
     v = compiler.compile_description(describe(tmp_path, text)).values
     assert v["ifdd_proxy_extra_networks"] == v["ifdd_lab_network"] == "other-net"
 
@@ -289,7 +283,7 @@ def test_files_reach_the_settings_and_resolve_next_to_them(tmp_path):
     files = "files:\n" + realm_file(tmp_path, "dev")
     (tmp_path / "my theme.css").write_text("/* own */\n")
     files += '  - {from: "my theme.css", to: keycloak/themes/ifdd/login/resources/css/ifdd.css}\n'
-    text = "installation: prod\nrealm: prod\nextra_realms: [dev]\n" + files
+    text = "installation: prod\nrealm: prod\nextra_realms: [dev]\n" + files + services()
     result = compiler.compile_description(describe(tmp_path, text))
     compiler.write(result, tmp_path)
     loaded = settings.load(settings_file=tmp_path / "ifdd-meta.yaml", cwd=tmp_path, environ={})
@@ -299,9 +293,9 @@ def test_files_reach_the_settings_and_resolve_next_to_them(tmp_path):
     }
     assert (
         "files:"
-        not in compiler.compile_description(describe(tmp_path, "installation: x\n")).files[
-            "ifdd-meta.yaml"
-        ]
+        not in compiler.compile_description(
+            describe(tmp_path, "installation: x\n" + services())
+        ).files["ifdd-meta.yaml"]
     )
 
 
@@ -319,7 +313,7 @@ def test_files_reach_the_settings_and_resolve_next_to_them(tmp_path):
 def test_oauth2_proxy_trusts_the_bundle_with_ca_certs(tmp_path, tls, ca_certs, expected):
     (tmp_path / "corp.crt").write_text("x")
     text = f"installation: x\nhosts:\n  suffix: a.example.org\ntls: {tls}\n"
-    text += "ca_certs: [corp.crt]\n" if ca_certs else ""
+    text += services() + ("ca_certs: [corp.crt]\n" if ca_certs else "")
     values = compiler.compile_description(describe(tmp_path, text)).values
     assert values["ifdd_proxy_oauth2_proxy_ca_file"] == expected
 
@@ -362,8 +356,10 @@ def test_an_explicit_proxy_host_is_in_the_etc_hosts_block(tmp_path):
 
 
 def test_protected_reaches_the_settings(tmp_path):
-    result = compiler.compile_description(describe(tmp_path, "installation: x\nprotected: true\n"))
+    result = compiler.compile_description(
+        describe(tmp_path, "installation: x\nprotected: true\n" + services())
+    )
     compiler.write(result, tmp_path)
     assert settings.load(settings_file=tmp_path / "ifdd-meta.yaml", environ={})["protected"]
-    plain = compiler.compile_description(describe(tmp_path, "installation: x\n"))
+    plain = compiler.compile_description(describe(tmp_path, "installation: x\n" + services()))
     assert "protected" not in plain.files["ifdd-meta.yaml"]

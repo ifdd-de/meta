@@ -39,6 +39,7 @@ class Service:
     skip: tuple[str, ...]
     host: str | None = None
     needs: tuple[str, ...] = ()
+    uses: tuple[str, ...] = ()
     needs_local: tuple[str, ...] = ()
     trusts_ca: bool = False
     build_ca: bool = False
@@ -83,6 +84,17 @@ def having(key: str) -> tuple[str, ...]:
     if key not in {field.name for field in fields(Service)}:
         raise KeyError(key)
     return tuple(name for name, service in CATALOGUE.items() if getattr(service, key))
+
+
+def prefix(service: str) -> str:
+    """What the names of the variables of a service start with."""
+    return f"ifdd_{service.replace('-', '_')}_"
+
+
+def owner(variable: str) -> str | None:
+    """The service a variable is named after: ifdd_ts_api_path belongs to ts-api, not to ts."""
+    matching = [service for service in SERVICES if variable.startswith(prefix(service))]
+    return max(matching, key=len, default=None)
 
 
 #: Version variables come from the template, never from the variables file (rule B.3).

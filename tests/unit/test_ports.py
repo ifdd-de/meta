@@ -15,13 +15,14 @@ After
 """
 
 import pytest
+from descriptions import services
 
 from ifdd_meta import compiler
 from ifdd_meta.description import DescriptionError, load
 from ifdd_meta.integration.conftest import Installation
 
 SUFFIX = "south.grid.example.ifdd.de"
-SERVICES = "services: [proxy, keycloak, be, ui, schema, type, unit, ct, model]\n"
+SERVICES = services("proxy", "keycloak", "be", "ui", "schema", "type", "unit", "ct", "model")
 
 
 @pytest.fixture
@@ -83,10 +84,10 @@ def test_the_proxy_listens_on_both_ports(compiled):
         (", port: http", SERVICES, "hosts.port must be a port"),
         (", port: 70000", SERVICES, "hosts.port must be a port"),
         (", port: 80", SERVICES, "must differ"),
-        (", port: 2443", "tls: letsencrypt\nservices: [proxy]\n", "needs port 443"),
+        (", port: 2443", "tls: letsencrypt\n" + services("proxy"), "needs port 443"),
         (
             ", port: 2443",
-            "services: [proxy, keycloak, be, schema, ts]\n",
+            services("proxy", "keycloak", "be", "schema", "ts"),
             "ts build their URLs without a port",
         ),
     ],

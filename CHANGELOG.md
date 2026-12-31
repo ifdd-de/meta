@@ -6,6 +6,25 @@ releases before 26.11.11 followed `YY.MM.N`.
 
 ## [Unreleased]
 
+- **Breaking:** the description has one block per service with everything about
+  it; the form before is not read any more. `compile` stops on it and lists
+  every place to change, all at once. The generated files stay the same.
+
+  | Before | Now |
+  |---|---|
+  | `services: [proxy, be]` | `services: {proxy: {}, be: {}}`, one per line |
+  | no `services` (all but lab) | name them; `docs/examples/` has sets to copy |
+  | `wf_git: external` | `services.wf.git: external` |
+  | `templates.refs: {be: main}` | `services.be.ref: main` |
+  | `overrides: {ifdd_be_max_workers: 8}` | `services.be.settings.max_workers: 8` |
+  | `overrides: {ifdd_be_host: h}` | `services.be.host: h` |
+  | `overrides: {ifdd_wf_docker_mode: [socket, dind]}` | `services.wf.settings.docker_mode: socket` |
+  | `overrides` for a variable of no service here | unchanged |
+
+- Descriptions to copy: `docs/examples/static`, `core`, `timeseries`, `full`.
+- ts, wf and lab no longer need be: `compile` warns that they use it. A service
+  with a host now needs the proxy.
+- `compile` names the place of a wrong value and the most similar variable.
 - What the tool knows about a service stands in one entry of
   `data/services.yaml`; before, it was spread over 15 tables in three modules.
   The generated files stay the same. `keycloak secrets` prints its lines in

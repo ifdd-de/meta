@@ -5,6 +5,7 @@ import shlex
 import subprocess
 
 import pytest
+from descriptions import services
 
 from ifdd_meta import compiler, localsetup
 from ifdd_meta.create import STATE_DIR, STATE_FILE
@@ -36,6 +37,7 @@ def installation(tmp_path, ca=None, tls="local-ca", suffix="demo.test"):
     description.write_text(
         f"installation: notebook\nhosts:\n  suffix: {suffix}\ntls: {tls}\n"
         + ("contact: ops@example.org\n" if tls == "letsencrypt" else "")
+        + services()
     )
     compiler.write(compiler.compile_description(load_description(description)), tmp_path)
     if ca is not None:

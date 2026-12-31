@@ -91,7 +91,7 @@ makes sense for one run, an option (`--ref`, `--workdir`, …).
 
 What the tool knows about each service is data in the package, not configuration:
 one entry per service in `src/ifdd_meta/data/services.yaml` with its host label,
-the services it needs, the paths `cruft update` must not touch, its client secret,
+the services it needs or only uses, the paths `cruft update` must not touch, its client secret,
 what survives `down --purge`, and so on. The head of the file explains the keys. A
 new service starts with an entry there; what it needs beyond that (derived values,
 start, demo data) is code.
@@ -227,20 +227,34 @@ contact: maintainers@ifdd.de
 realm: ifdd
 extra_realms: []
 context_root: ifdd.de
-services: [proxy, keycloak, be, ui, schema, type, unit, ct, ts, ts-api, wf, model]
 templates:
   ref: v26.12.13                      # tag, branch or commit for all templates
-  refs:                               # exceptions, e.g. a branch under test
-    schema: main
-overrides:                            # any template variable, set explicitly
-  ifdd_ts_retention_period: "10y"
+services:                             # a block per service; missing: not installed
+  proxy: {}
+  keycloak: {}
+  schema: {ref: main}                 # an exception, e.g. a branch under test
+  be: {}
+  ts:
+    settings:                         # template variables, without ifdd_ts_
+      retention: 10y
+  wf: {git: local}                    # local (default) | external
+overrides:                            # variables that belong to no service above
+  ifdd_nginx_image: nginx/nginx-unprivileged:1.31
 ```
+
+A variable has one place: its service is the one with the longest matching prefix
+(`ifdd_ts_api_…` belongs to ts-api, not ts). It stands in the `settings` of that
+service, or under `overrides` if the service is not in the description or no
+service has the prefix. Both places at once is an error, so nothing has to say
+which one wins. A choice (a list in `cookiecutter.json`) takes the selected entry.
+The form before 26.12.14 is not read any more; `compile` lists every old place
+with the new one (`_outdated` in `description.py`).
 
 Output (each file marked as generated):
 
 | File | Content |
 |---|---|
-| `cookiecutter_all.yaml` | every template variable: derived values, values of `overrides`, the rest from the templates' `cookiecutter.json` at the chosen ref |
+| `cookiecutter_all.yaml` | every template variable: derived values, `settings` and `overrides`, the rest from the templates' `cookiecutter.json` at the chosen ref |
 | `ifdd-meta.yaml` | settings of the tool (section 4) |
 | `.env.example` | names of the secrets the tool needs, without values |
 | `hosts.txt` | host names for DNS records, or a marked block for `/etc/hosts` (short names or `tls: local-ca`) |
@@ -260,13 +274,12 @@ HTTPS). With short names and a local CA the result equals the defaults.
 The generated variables file stays explicit (rule B.3) and reaches cruft unchanged.
 `compile --check` fails if the files on disk differ from a fresh compilation.
 Generated files are always overwritten as a whole; changes go into the
-description or its `overrides`.
+description.
 
 **Several servers.** One description describes one server. Every service is
 local, external or absent; host names and URLs depend only on the names, never
 on where a service runs. Local-only concerns (instances, proxy aliases, DNS
-records in `hosts.txt`, CA copies, wheels) apply to local services only. For
-that, `services` may be a mapping with one block per service:
+records in `hosts.txt`, CA copies, wheels) apply to local services only:
 
 ```yaml
 services:
@@ -274,7 +287,7 @@ services:
   be: {host: data.dev.cache.example.ifdd.de}
   ts-api: {}                                  # no host of its own
   keycloak: {host: oidc.example.ifdd.de, external: true}
-  wf: {ref: main}                             # instead of templates.refs
+  wf: {ref: main}                             # instead of templates.ref
   git: {host: git.dev.example.ifdd.de}        # host only, no service
 ca_certs: [certs/root.crt, certs/sub.crt]     # further CAs, relative to this file
 files:                                        # private files, copied by create only
@@ -282,11 +295,12 @@ files:                                        # private files, copied by create 
 protected: true                               # a stage: no down --purge, no rebuild
 ```
 
-The list form stays valid. `compile` rejects an unknown service, a host for a
+`compile` rejects an unknown service, a host for a
 service without one, a service without a host when there is no `hosts.suffix`,
 an external service that has no host of its own (ct, ts-api), and a local service
 whose dependency is neither local nor external (`needs` in `data/services.yaml`; ts-api
-needs ts locally). Keycloak is the only service whose secrets cross servers:
+needs ts locally; every service with a host needs the proxy). For a service that
+is only used (`uses`: be, by ts, wf and lab) it warns. Keycloak is the only service whose secrets cross servers:
 `ifdd-meta keycloak secrets --realm R` prints the client secrets of a realm as
 `VARIABLE=value` lines on stdout (never to a terminal), and `create` on the
 other server reads them from the file of the setting `keycloak_secrets` (mode

@@ -13,6 +13,7 @@ After
 """
 
 import pytest
+from descriptions import services
 
 from ifdd_meta import compiler
 from ifdd_meta.description import load
@@ -25,9 +26,9 @@ DEFAULTS = {
 
 @pytest.fixture
 def compiled(tmp_path):
-    def values(text: str = "") -> dict:
+    def values(be: str = "") -> dict:
         path = tmp_path / "installation.yaml"
-        path.write_text(f"installation: south\n{text}")
+        path.write_text("installation: south\n" + services(be=be))
         return compiler.compile_description(load(path)).values
 
     return values
@@ -40,7 +41,7 @@ def test_the_defaults_are_those_of_the_templates(compiled, variable):
 
 @pytest.mark.parametrize("variable", DEFAULTS)
 def test_an_installation_may_choose_another_name(compiled, variable):
-    values = compiled(f"overrides: {{{variable}: example_role}}\n")
+    values = compiled(f"settings: {{{variable.removeprefix('ifdd_be_')}: example_role}}")
     assert values[variable] == "example_role"
 
 

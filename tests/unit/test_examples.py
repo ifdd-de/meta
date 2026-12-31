@@ -11,11 +11,18 @@ import pytest
 import yaml
 
 from ifdd_meta import compiler, settings
+from ifdd_meta.catalogue import SERVICES
 from ifdd_meta.description import load
 
 EXAMPLES = Path(__file__).parents[2] / "docs" / "examples"
 SCRIPT = EXAMPLES / "tools-vserver.sh"
 STAGES = ("prod", "int", "dev")
+SETS = {
+    "static": {"proxy", "schema", "type", "unit"},
+    "core": {"proxy", "keycloak", "be", "ui", "schema", "type", "unit"},
+    "timeseries": {"proxy", "keycloak", "type", "unit", "ts", "ts-api"},
+    "full": set(SERVICES),
+}
 
 
 @pytest.fixture
@@ -74,13 +81,26 @@ def test_prod_runs_keycloak_and_the_static_services_for_all(installations):
         assert other["files"] == {}
 
 
+@pytest.mark.parametrize("name", SETS)
+def test_every_set_to_copy_compiles(tmp_path, name):
+    description = tmp_path / "installation.yaml"
+    shutil.copy(EXAMPLES / name / "installation.yaml", description)
+    result = compiler.compile_description(load(description))
+    compiler.write(result, tmp_path)
+    loaded = settings.load(settings_file=tmp_path / "ifdd-meta.yaml", environ={})
+    assert set(loaded["services"]) == SETS[name]
+    assert [note.split()[:3] for note in result.warnings] == (
+        [["ts", "uses", "be,"]] if name == "timeseries" else []
+    )
+
+
 def test_the_names_are_invented_examples():
     """Examples name no real host, domain, address or organisation: only example.org."""
     files = (".toml", ".yaml", ".env", ".crt", ".css", ".svg", ".properties", ".md", ".sh", ".git")
-    for path in [SCRIPT, *(EXAMPLES / "stages").rglob("*.yaml")]:
+    for path in [SCRIPT, *EXAMPLES.rglob("installation.yaml")]:
         text = path.read_text()
         names = set(re.findall(r"[a-z0-9.-]+\.[a-z]{2,}\b", text.lower()))
-        real = {n for n in names if not n.endswith(("example.org", *files))}
+        real = {n for n in names if not n.endswith(("example.org", "demo.test", *files))}
         assert real == set(), (path, real)
         assert not re.search(r"\b\d{1,3}(\.\d{1,3}){3}\b", text), path
 

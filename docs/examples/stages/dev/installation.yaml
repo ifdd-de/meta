@@ -13,18 +13,12 @@ realm: ifdd-dev
 tls: own                         # certificates of the company CA, put into proxy/certs/ by hand
 contact: ifdd-admin@example.org
 context_root: assets.example.org
-wf_git: external                 # Git server of the company; token: IFDD_META_WF_GIT_TOKEN in .env
 # The company CA, its sub CA and the CA of the TLS-inspecting web proxy: every
 # service that trusts CAs gets them, ct and oauth2-proxy as one bundle.
 ca_certs:
   - ../certs/company-root-ca.crt
   - ../certs/company-sub-ca.crt
   - ../certs/web-proxy-ca.crt
-overrides:
-  # wf: the flows of this stage in a repository of their own
-  ifdd_wf_git_url: "https://git.example.org/ifdd/flows-dev.git"
-  ifdd_wf_git_username: "ifdd-flows-dev"
-  ifdd_wf_git_branch: "main"
 templates:
   ref: v26.12.13                 # every template; a service may set a ref of its own
 services:
@@ -34,7 +28,13 @@ services:
   ts: {host: ts.dev.cache.example.org}
   ts-api: {}                                  # below the host of ts
   ct: {}                                      # no host of its own
-  wf: {host: wf.dev.cache.example.org}
+  wf:
+    host: wf.dev.cache.example.org
+    git: external                # Git server of the company; token: IFDD_META_WF_GIT_TOKEN in .env
+    settings:                    # the flows of this stage in a repository of their own
+      git_url: https://git.example.org/ifdd/flows-dev.git
+      git_username: ifdd-flows-dev
+      git_branch: main
   lab: {host: lab.dev.cache.example.org}
   keycloak: {host: oidc.example.org, external: true}
   schema: {host: schema.model.example.org, external: true}

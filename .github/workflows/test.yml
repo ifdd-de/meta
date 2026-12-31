@@ -72,6 +72,15 @@ jobs:
       - name: Variables file against the templates
         run: ifdd-meta --settings config/demo/ifdd-meta.yaml config check
 
+      - name: Example descriptions against the templates
+        run: |
+          for name in static core timeseries full; do
+            mkdir -p "examples-run/$name"
+            cp "docs/examples/$name/installation.yaml" "examples-run/$name/"
+            ifdd-meta compile "examples-run/$name/installation.yaml"
+            ifdd-meta --settings "examples-run/$name/ifdd-meta.yaml" config check
+          done
+
       # Every template renders with the generated variables, at its reference in
       # the demo; the hooks run as the (unprivileged) runner user.
       - name: Render every template

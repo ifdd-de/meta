@@ -22,6 +22,8 @@ from pathlib import Path
 
 import yaml
 
+from ifdd_meta.catalogue import owner, prefix
+
 LOCAL = {
     "proxy": None,
     "be": "rest.dev.ci.test",
@@ -51,44 +53,36 @@ PROJECT_NAMES = {
     "ifdd_ts_prj_name": "Dev TS",
     "ifdd_ts_api_prj_name": "Dev TS API",
 }
+INGEST = {"ifdd_ts_ingest_network": "dev-ts-ingest"}
 
 
 def main(first: Path, first_ca: Path, out: Path) -> None:
     data = yaml.safe_load(first.read_text(encoding="utf-8"))
     suffix = data["hosts"]["suffix"]
-    templates = data.get("templates") or {}
-    refs = templates.get("refs") or {}
+    refs = {s: b["ref"] for s, b in data["services"].items() if b and "ref" in b}
 
-    def block(service: str, host: str | None, external: bool = False) -> str:
-        items = []
-        if host:
-            items.append(f"host: {host}")
-        if external:
-            items.append("external: true")
-        if service in refs:
-            items.append(f"ref: {refs[service]}")
-        return f"  {service}: {{{', '.join(items)}}}\n"
+    services: dict[str, dict] = {s: {"host": h} if h else {} for s, h in LOCAL.items()}
+    for service, label in EXTERNAL.items():
+        services[service] = {"host": f"{label}.{suffix}", "external": True}
+    for service in services.keys() & refs.keys():
+        services[service]["ref"] = refs[service]
+    for variable, value in {**PROJECT_NAMES, **RENAMED, **INGEST}.items():
+        service = owner(variable)
+        settings = services[service].setdefault("settings", {})
+        settings[variable.removeprefix(prefix(service))] = value
+    description = {
+        "installation": "dev",
+        "tls": "local-ca",
+        "realm": "dev",
+        "templates": {"ref": (data.get("templates") or {}).get("ref", "main")},
+        "services": services,
+        "ca_certs": ["first-ca.crt"],
+    }
 
     out.mkdir(parents=True, exist_ok=True)
     shutil.copy2(first_ca, out / "first-ca.crt")
-    text = (
-        "# Second server of the integration run (tools/ci/second_server.py).\n"
-        "installation: dev\n"
-        "tls: local-ca\n"
-        "realm: dev\n"
-        f"templates:\n  ref: {templates.get('ref', 'main')}\n"
-        "services:\n"
-        + "".join(block(service, host) for service, host in LOCAL.items())
-        + "".join(
-            block(service, f"{label}.{suffix}", external=True)
-            for service, label in EXTERNAL.items()
-        )
-        + "ca_certs: [first-ca.crt]\n"
-        "overrides:\n"
-        + "".join(f'  {key}: "{value}"\n' for key, value in PROJECT_NAMES.items())
-        + "".join(f'  {key}: "{value}"\n' for key, value in RENAMED.items())
-        + '  ifdd_ts_ingest_network: "dev-ts-ingest"\n'
-    )
+    head = "# Second server of the integration run (tools/ci/second_server.py).\n"
+    text = head + yaml.safe_dump(description, sort_keys=False)
     (out / "installation.yaml").write_text(text, encoding="utf-8")
 
 

@@ -109,17 +109,21 @@ hosts:
 tls: local-ca
 realm: ifdd
 context_root: ifdd.de
-services: [proxy, keycloak, be, ui, schema, type, unit, ct, ts, ts-api, wf, model]
-wf_git: local
 templates:
-  ref: v26.11.2
-  refs:
-    schema: v26.11.1
-    type: v26.11.1
-    unit: v26.11.1
-    ct: v26.11.1
-    ts: v26.11.1
-    model: v26.11.6
+  ref: v26.12.13
+services:
+  proxy: {}
+  keycloak: {}
+  be: {}
+  ui: {}
+  schema: {}
+  type: {}
+  unit: {}
+  ct: {}
+  ts: {}
+  ts-api: {}
+  wf: {}
+  model: {}
 EOF
 printf 'IFDD_META_WORKDIR=%s\nIFDD_META_PERSIST=%s\nIFDD_META_TESTS=write\n' \
     "$IFDD_RUN/work" "$IFDD_RUN/state" > .env
@@ -254,7 +258,7 @@ ifdd-meta down --purge
 
 Later template releases reach the installation with `ifdd-meta update`, one way:
 from the template repositories into the instances, never back. Change the
-references in `installation.yaml` (`templates.ref`, `templates.refs`), then:
+references in `installation.yaml` (`templates.ref`, or `ref` of a service), then:
 
 ```bash
 ifdd-meta compile installation.yaml
@@ -315,3 +319,5 @@ resolve it there, commit, and run `update` again.
   ui 26.11.2); after it 43 passed. This covers the mount check of `up`, the
   Grafana login of the demo user and the update of a running installation.
 - Not run on a Mac yet: `delete-certificate -Z` with SHA-256.
+- The description in section 4 (a block per service, templates at v26.12.13)
+  compiles; it has not been run on a Mac.
