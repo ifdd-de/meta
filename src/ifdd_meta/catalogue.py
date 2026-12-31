@@ -41,6 +41,9 @@ DEPENDENCIES = {
 }
 #: Services a service needs on the same server (ts-api writes into the ingest network of ts).
 LOCAL_DEPENDENCIES = {"ts-api": ("ts",)}
+#: Services whose templates know only their host, not their URL, so they work
+#: only with the HTTPS port 443 (hosts.port).
+PORT_443_ONLY = ("ts", "ts-api", "wf", "lab")
 #: Host label of the Traefik dashboard; no network alias, and a DNS record (hosts.txt)
 #: only when the proxy block names its host.
 DASHBOARD_LABEL = "proxy"

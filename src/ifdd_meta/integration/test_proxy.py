@@ -16,12 +16,6 @@ ROUTES = [
 ]
 
 
-def base_url(variables: dict, variable: str) -> str:
-    """A URL variable as it is, a host variable (model has no URL variable) as https://host."""
-    value = variables[variable]
-    return f"https://{value}" if variable.endswith("_host") else value
-
-
 @pytest.mark.parametrize(("service", "variable", "path", "csp"), ROUTES)
 def test_security_headers(installation, http, service, variable, path, csp):
     if not installation.has("proxy", service):
@@ -29,7 +23,7 @@ def test_security_headers(installation, http, service, variable, path, csp):
     variables = installation.variables
     if variables["ifdd_proxy_enable_security_headers"] != "y":
         pytest.skip("security headers are off (ifdd_proxy_enable_security_headers)")
-    answer = http.get(base_url(variables, variable) + path)
+    answer = http.get(installation.base_url(variable) + path)
     assert answer.status_code == 200, f"HTTP {answer.status_code}: {answer.text[:300]}"
     expected = {
         "x-content-type-options": "nosniff",
@@ -42,9 +36,9 @@ def test_security_headers(installation, http, service, variable, path, csp):
     assert found == expected, f"headers: {found}"
 
 
-def status_through(address: str, host: str, path: str, context) -> int:
+def status_through(address: str, port: int, host: str, path: str, context) -> int:
     """HTTP status of GET https://host/path, sent to address (like curl --resolve)."""
-    with socket.create_connection((address, 443), timeout=30) as raw:
+    with socket.create_connection((address, port), timeout=30) as raw:
         with context.wrap_socket(raw, server_hostname=host) as tls:
             request = f"GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
             tls.sendall(request.encode())
@@ -60,5 +54,7 @@ def test_dashboard_needs_a_password(installation, ssl_context):
         pytest.skip("only the local CA covers the dashboard host (it has no DNS record)")
     variables = installation.variables
     address = socket.gethostbyname(urlsplit(variables["ifdd_be_url"]).hostname)
-    status = status_through(address, variables["ifdd_proxy_host"], "/dashboard/", ssl_context)
+    status = status_through(
+        address, installation.port, variables["ifdd_proxy_host"], "/dashboard/", ssl_context
+    )
     assert status == 401, f"HTTP {status}"

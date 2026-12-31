@@ -81,7 +81,7 @@ installation: dev
 tls: letsencrypt
 realm: ifdd-dev
 templates:
-  ref: v26.12.12
+  ref: v26.12.13
 services:
   proxy: {}
   be: {host: data.dev.cache.example.ifdd.de}
@@ -143,6 +143,23 @@ Keycloak.
 containers that run as other users read the instances also when the operating
 user has umask `0007`; secrets get `0600` explicitly. The proxy block may name
 the host of the Traefik dashboard; it then gets a line in `hosts.txt`.
+
+**Several installations on one Docker host** need names and ports of their own:
+
+```yaml
+installation: south
+prefix: south          # project names, images and networks: south-be…, south-proxy-net
+hosts:
+  suffix: south.grid.example.ifdd.de
+  port: 2443           # in every public URL; the proxy listens on it
+  http_port: 2080      # redirects to https
+```
+
+`prefix` keeps the compose projects apart (without it the second installation
+would replace the containers of the first) and lets each proxy see only its own
+containers. `hosts.port` is for installations that share an address; ts, ts-api,
+wf and lab build their URLs from the host alone and need port 443, as does Let's
+Encrypt.
 
 `config check` compares the variables file with the `cookiecutter.json` of
 every template at the chosen reference: a missing variable, one that no template
