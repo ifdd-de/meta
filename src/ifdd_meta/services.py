@@ -85,8 +85,12 @@ def build(settings: Settings, run: Run, only: Iterable[str] | None = None) -> No
             run.command(["docker", "compose", "pull"], cwd=path)
             continue
         run.overview(f"Building {service} ({environment})")
+        # Moving tags (postgres:18, python:3.15-slim) get their security fixes only
+        # if they are fetched again; a build alone takes what the host has.
         if CATALOGUE[service].pull_only:
             run.command([*compose(settings), "pull"], cwd=path)
+        elif service != "ct":  # its compose file names only the image built below
+            run.command([*compose(settings), "pull", "--ignore-buildable"], cwd=path)
         if service == "ts":
             run.command(["./adm_01_plugins.sh"], cwd=path)
         elif service == "ct":
@@ -96,7 +100,7 @@ def build(settings: Settings, run: Run, only: Iterable[str] | None = None) -> No
         elif service == "lab":
             run.command(["./adm_01_build.sh"], cwd=path)
         elif not CATALOGUE[service].pull_only:
-            run.command([*compose(settings), "build"], cwd=path)
+            run.command([*compose(settings), "build", "--pull"], cwd=path)
 
 
 def up(settings: Settings, run: Run, only: Iterable[str] | None = None) -> None:

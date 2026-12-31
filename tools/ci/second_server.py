@@ -8,7 +8,7 @@ extra_realm.py): a name fixed somewhere instead of taken from its variable
 fails here (an installation with renamed roles got 403 from be for every user).
 It takes the template references of the first description, the local CA of the
 first server as a further CA, its own project names and its own ingest network
-(both run on one Docker host). The workflow binds its proxy to 127.0.0.2, the
+(both run on one Docker host). The workflow binds its proxy to 127.0.0.3, the
 first one to 127.0.0.1.
 
     python tools/ci/second_server.py FIRST_DESCRIPTION FIRST_CA OUT_DIRECTORY

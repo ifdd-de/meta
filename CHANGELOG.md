@@ -34,6 +34,15 @@ releases before 26.11.11 followed `YY.MM.N`.
   instance and instances without a service.
 - `status` names removed services, `down --only` stops them and `down --purge`
   takes them along. `local-setup` replaces an outdated block in `/etc/hosts`.
+- `build` fetches every upstream image again: the base images of be, ui and
+  ts-api and the databases of be, wf and lab too. Before, a host kept those it
+  had, without later security fixes of the same tag.
+- Images in `defaults.yaml`: Keycloak 26.8.4 (needs the template keycloak
+  26.12.14), Grafana 13.4.1, Traefik v3.8.3, Kestra v2.1.3, VictoriaMetrics
+  v1.159.0, socket proxy 3.4, minimal-notebook 2026-12-28.
+- cruft 2.17, typer 0.35, playwright 1.66.
+- CI: no port 443 on 127.0.0.2, where a service of GitHub listens on some
+  runners; the build is tried a second time after a failed download.
 - `compile` names the place of a wrong value and the most similar variable.
 - What the tool knows about a service stands in one entry of
   `data/services.yaml`; before, it was spread over 15 tables in three modules.

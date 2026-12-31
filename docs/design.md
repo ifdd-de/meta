@@ -130,7 +130,7 @@ ts client → `time-series/secrets/`, proxy client → `proxy/secrets/`, ct clie
 | `update` | per instance behind its reference or made with other values: `cruft update` with the values of the variables file and the changed defaults the template owns, refreshed private variables and the skip list of `create`; new `*.dist` defaults into `.env` where the old default is still set; stop at the first conflict; one commit per instance; `--check` shows what would change | instances |
 | `local-setup` | prints the `sudo` commands for the `/etc/hosts` block of `hosts.txt` and for trusting the local CA (macOS: System keychain; Debian/Ubuntu: `update-ca-certificates`); `--remove` prints the commands that undo them; runs nothing | nothing |
 | `update` | `cruft update` per instance, `--set` passed as `--variables-to-update`; lists `.rej` files and fails on them | instances |
-| `build` | images of all or selected services | images |
+| `build` | images of all or selected services; fetches every upstream image again, so moving tags bring their security fixes | images |
 | `up` / `down` | first a check that the Docker daemon sees the work directory (a container of the Traefik image looks for the state file), then start in order / stop; `down --purge` also deletes volumes and the work directory, except the persist paths and the persist volumes (lab: `dind-data` with the homes) | containers |
 | `status`, `logs` | state of all services; logs into a directory (CI artefacts) | nothing / log files |
 | `keycloak add-client` | a service client (client credentials) with client roles, scope mappings and default scopes; `--create-roles` for a new context pattern; the secret goes into a new file (0600) and is never shown | realm |

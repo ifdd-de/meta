@@ -32,6 +32,11 @@ jobs:
         shell: bash tools/ci/umask0007.sh {0}
     env:
       SETTINGS: ci-run/ifdd-meta.yaml
+      # The environment wins over the .env of the proxy, in every up of this job.
+      # Not 0.0.0.0: on some runners a service of GitHub (outbound-proxy) listens
+      # on 127.0.0.2:443 (actions/runner-images#15496).
+      IFDD_PROXY_HTTPS_PORT: "127.0.0.1:443"
+      IFDD_PROXY_HTTP_PORT: "127.0.0.1:80"
       # Every service that runs (ct has nothing to start); wf brings the local
       # Git server for its flows.
       START: proxy,keycloak,be,ui,schema,type,unit,ts,ts-api,wf,lab,model
@@ -110,10 +115,6 @@ jobs:
           git config --global user.name "ifdd-meta CI"
           git config --global user.email "ci@example.org"
           ifdd-meta --settings "$SETTINGS" create
-          # 127.0.0.1 only: the second server (step below) binds 127.0.0.2 of this
-          # runner. The template takes port numbers only, so the CI edits the .env.
-          sed -i -E 's/^(IFDD_PROXY_HTTPS?_PORT)=/\1=127.0.0.1:/' ci-run/work/proxy/.env
-          grep -E '^IFDD_PROXY_HTTPS?_PORT=' ci-run/work/proxy/.env
           # oauth2-proxy trusts the bundle (local CA and ca_certs), not ca.crt alone.
           grep -F 'OAUTH2_PROXY_PROVIDER_CA_FILES: "/certs/ca-bundle.crt"' \
             ci-run/work/proxy/docker-compose-production.yml
@@ -129,7 +130,8 @@ jobs:
           grep -A1 '^# BEGIN ifdd-meta ci$' /etc/hosts
 
       - name: Build
-        run: ifdd-meta --settings "$SETTINGS" build
+        # A registry or npm sometimes fails for a moment: once more, only for the build.
+        run: ifdd-meta --settings "$SETTINGS" build || { sleep 60; ifdd-meta --settings "$SETTINGS" build; }
 
       - name: Up
         run: ifdd-meta --settings "$SETTINGS" up --only "$START"
@@ -190,6 +192,9 @@ jobs:
           --screenshots ci-run/artefacts/screenshots
 
       - name: Second server (Keycloak, schema, type, unit of the first)
+        env:
+          IFDD_PROXY_HTTPS_PORT: "127.0.0.3:443"
+          IFDD_PROXY_HTTP_PORT: "127.0.0.3:80"
         run: |
           # Like the stages int and dev: an installation of its own that uses
           # services of the first one. Both share the Docker networks proxy-net
@@ -201,8 +206,7 @@ jobs:
           ifdd-meta compile "$DEV/installation.yaml"
           ifdd-meta --settings "$DEV/ifdd-meta.yaml" config check
           ifdd-meta --settings "$DEV/ifdd-meta.yaml" create
-          sed -i -E 's/^(IFDD_PROXY_HTTPS?_PORT)=/\1=127.0.0.2:/' "$DEV/work/dev_proxy/.env"
-          sed -i 's/^127\.0\.0\.1 /127.0.0.2 /' "$DEV/hosts.txt"
+          sed -i 's/^127\.0\.0\.1 /127.0.0.3 /' "$DEV/hosts.txt"
           ifdd-meta --settings "$DEV/ifdd-meta.yaml" local-setup > ci-run/artefacts/local-setup-dev.txt
           grep -v '^#' ci-run/artefacts/local-setup-dev.txt | bash -e
           ifdd-meta --settings "$DEV/ifdd-meta.yaml" build
@@ -298,6 +302,9 @@ jobs:
     timeout-minutes: 60
     env:
       SETTINGS: small/ifdd-meta.yaml
+      # The environment wins over the .env of the proxy, see the job above.
+      IFDD_PROXY_HTTPS_PORT: "127.0.0.1:443"
+      IFDD_PROXY_HTTP_PORT: "127.0.0.1:80"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -340,7 +347,7 @@ jobs:
       - name: Local setup, build and up
         run: |
           ifdd-meta --settings "$SETTINGS" local-setup | grep -v '^#' | bash -e
-          ifdd-meta --settings "$SETTINGS" build
+          ifdd-meta --settings "$SETTINGS" build || { sleep 60; ifdd-meta --settings "$SETTINGS" build; }
           ifdd-meta --settings "$SETTINGS" up
           ifdd-meta --settings "$SETTINGS" status
 
@@ -362,7 +369,7 @@ jobs:
             > small/wf-later.sh
           (cd small/work && bash -euo pipefail ../wf-later.sh)
           ifdd-meta --settings "$SETTINGS" local-setup | grep -v '^#' | bash -e
-          ifdd-meta --settings "$SETTINGS" build --only wf,model
+          ifdd-meta --settings "$SETTINGS" build --only wf,model || { sleep 60; ifdd-meta --settings "$SETTINGS" build --only wf,model; }
           ifdd-meta --settings "$SETTINGS" up
           ifdd-meta --settings "$SETTINGS" status
 
