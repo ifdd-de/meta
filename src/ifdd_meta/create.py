@@ -20,19 +20,7 @@ from pathlib import Path, PurePosixPath
 import yaml
 
 from . import copysecret, gitserver
-from .catalogue import (
-    BUILD_CA_USERS,
-    CA_BUNDLE,
-    CA_FILE_SETTINGS,
-    CA_USERS,
-    EXTRA_CA_PREFIX,
-    NO_ROOT,
-    PERSIST,
-    SECRET_COPIES,
-    SERVICES,
-    SKIPS,
-    WHEELS,
-)
+from .catalogue import CA_BUNDLE, CATALOGUE, EXTRA_CA_PREFIX, SERVICES, having
 from .description import realm_files
 from .runner import Run, StepError
 from .settings import Settings
@@ -93,9 +81,10 @@ def create(
     workdir: Path = settings["workdir"]
     if not variables.is_file():
         raise CreateError(f"variables file not found: {variables}")
-    if is_root() and any(service in NO_ROOT for service in services):
+    refusing = having("refuses_root")
+    if is_root() and any(service in refusing for service in services):
         raise CreateError(
-            f"run as a normal user: the hooks of {', '.join(NO_ROOT)} refuse root "
+            f"run as a normal user: the hooks of {', '.join(refusing)} refuse root "
             "(they write the user's ids for files on the host)"
         )
     _require_git_identity(workdir)
@@ -112,7 +101,7 @@ def create(
         ref = settings.ref(service)
         run.overview(f"Creating {service} ({ref})")
         before = _directories(workdir)
-        skip_paths = [*SKIPS[service], *_own_targets(settings, service)]
+        skip_paths = [*CATALOGUE[service].skip, *_own_targets(settings, service)]
         skips = [argument for path in skip_paths for argument in ("--skip", path)]
         run.command(
             [
@@ -219,7 +208,7 @@ def _variables(settings: Settings) -> dict:
 
 def _restore_persistent(settings: Settings, service: str, path: Path, run: Run) -> None:
     """Put files and directories kept by "down --purge" back into a new instance."""
-    for relative in PERSIST.get(service, ()):
+    for relative in CATALOGUE[service].persist:
         kept = settings["persist"] / service / relative
         if kept.is_dir():  # e.g. the database dumps of keycloak, for adm_backup_restore.sh
             shutil.copytree(kept, path / relative, dirs_exist_ok=True)
@@ -238,9 +227,10 @@ def _directories(path: Path) -> set[str]:
 
 def _copy_wheels(settings: Settings, state, services, run: Run) -> None:
     for package, source in settings["wheels"].items():
-        service, pattern = WHEELS[package]
+        service = next(s for s in having("wheel") if CATALOGUE[s].wheel.package == package)
         if service not in services:
             continue
+        pattern = CATALOGUE[service].wheel.pattern
         wheels = sorted(Path(source).glob(pattern))
         if not wheels:
             raise CreateError(f"wheels.{package}: no {pattern} in {source}")
@@ -272,7 +262,7 @@ def _certificates(settings: Settings, state, services, run: Run) -> None:
         else:
             run.overview(
                 "TLS mode own: put the certificates into proxy/certs/ and the CA bundle "
-                f"into certs/ of {', '.join(CA_USERS)}"
+                f"into certs/ of {', '.join(having('trusts_ca'))}"
             )
         return
     if "proxy" in services:
@@ -280,7 +270,7 @@ def _certificates(settings: Settings, state, services, run: Run) -> None:
         run.command(["./adm_01_certs.sh"], cwd=proxy)
     if not ca.is_file():
         raise CreateError(f"local CA missing: {ca}")
-    for service in CA_USERS:
+    for service in having("trusts_ca"):
         if service in services and service in state:
             target = workdir / state[service] / "certs"
             if not target.is_dir():
@@ -293,12 +283,14 @@ def _certificates(settings: Settings, state, services, run: Run) -> None:
 
 def _system_trust(settings: Settings, state, run: Run) -> None:
     """Let's Encrypt: no local CA, so settings that name its file must be empty."""
-    for service, path, variable in CA_FILE_SETTINGS:
+    for service in having("ca_setting"):
         if service not in state:
             continue
-        target = settings["workdir"] / state[service] / path
-        if copysecret.clear_env(target, variable):
-            run.overview(f"{service}/{path}: {variable} emptied (Let's Encrypt: system trust)")
+        setting = CATALOGUE[service].ca_setting
+        target = settings["workdir"] / state[service] / setting.path
+        if copysecret.clear_env(target, setting.variable):
+            what = f"{service}/{setting.path}: {setting.variable}"
+            run.overview(f"{what} emptied (Let's Encrypt: system trust)")
 
 
 def _extra_ca(settings: Settings, state, services, run: Run) -> None:
@@ -316,7 +308,7 @@ def _extra_ca(settings: Settings, state, services, run: Run) -> None:
     bundle_text = "".join(
         p.read_text(encoding="utf-8").rstrip("\n") + "\n" for p in [*parts, *certs]
     )
-    for service in (*CA_USERS, *BUILD_CA_USERS):
+    for service in (*having("trusts_ca"), *having("build_ca")):
         if service not in services or service not in state:
             continue
         target = workdir / state[service] / "certs"
@@ -326,12 +318,14 @@ def _extra_ca(settings: Settings, state, services, run: Run) -> None:
             shutil.copy2(cert, copy)
             copy.chmod(PUBLIC_MODE)  # read by containers of other users (Grafana)
         run.overview(f"CA certificates ({len(certs)}) -> {service}/certs/")
-    for service, path, variable in CA_FILE_SETTINGS:
+    for service in having("ca_setting"):
         if service not in services or service not in state or settings["tls"] == "letsencrypt":
             continue  # with Let's Encrypt ct keeps the system trust store
         _write_public(workdir / state[service] / "certs" / CA_BUNDLE, bundle_text)
-        copysecret.set_env(workdir / state[service] / path, variable, f"/certs/{CA_BUNDLE}")
-        run.overview(f"{service}/{path}: {variable}=/certs/{CA_BUNDLE}")
+        setting = CATALOGUE[service].ca_setting
+        path = workdir / state[service] / setting.path
+        copysecret.set_env(path, setting.variable, f"/certs/{CA_BUNDLE}")
+        run.overview(f"{service}/{setting.path}: {setting.variable}=/certs/{CA_BUNDLE}")
     if "proxy" in services and "proxy" in state:
         # oauth2-proxy (login gate) calls the realm, perhaps on another server; compile
         # names this file in ifdd_proxy_oauth2_proxy_ca_file when ca_certs is set.
@@ -405,9 +399,11 @@ def _secrets(settings: Settings, state, run: Run) -> None:
     if source is None:
         return
     workdir: Path = settings["workdir"]
-    for service, variable, kind, path, name in SECRET_COPIES:
+    for service in having("client_secret"):
         if service not in state:
             continue
+        secret = CATALOGUE[service].client_secret
+        variable, kind, path, name = secret.variable, secret.kind, secret.path, secret.name
         target = workdir / state[service] / path
         if kind == "file" and not target.exists():
             run.note(f"{service}/{path} does not exist: the instance does not use {variable}")

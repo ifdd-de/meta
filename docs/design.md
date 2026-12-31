@@ -89,24 +89,22 @@ makes sense for one run, an option (`--ref`, `--workdir`, …).
 
 ## 5. Service catalogue
 
-What the tool knows about each template is data in the package, not configuration:
+What the tool knows about each service is data in the package, not configuration:
+one entry per service in `src/ifdd_meta/data/services.yaml` with its host label,
+the services it needs, the paths `cruft update` must not touch, its client secret,
+what survives `down --purge`, and so on. The head of the file explains the keys. A
+new service starts with an entry there; what it needs beyond that (derived values,
+start, demo data) is code.
 
-| Template | Skip paths for cruft | Needs the local CA | Build | Start |
-|---|---|---|---|---|
-| proxy | `.env`, `secrets`, `certs`, `letsencrypt`, `logs`, `traefik/private` | creates it | compose | compose, in two phases |
-| keycloak | `.env` | – | compose | compose |
-| be | `.env`, `envs`, `certs`, `app/routers`, `app/settings.py`, `tests` | yes | compose | compose |
-| ui | `.env`, `envs`, `src/private`, `src/Env.js`, `certs` | yes | compose | compose |
-| schema, type, unit | `.env`, `examples` | – | compose | compose |
-| ct | `.env`, `certs`, `data`, `plugins`, `private`, `tests/private` | yes | `adm_01_build.sh` | runs on demand |
-| ts | `.env`, `secrets`, `grafana/dashboards/private` | yes (`certs/`) | compose + `adm_01_plugins.sh` | `adm_02_run.sh` |
-| ts-api | `.env`, `certs` | yes | compose | compose |
-| wf | `.env`, `secrets`, `certs` | yes | `adm_01_build.sh` | `adm_02_run.sh` |
-| lab (optional) | `.env`, `secrets`, `certs`, `hub/config.d` | yes | `adm_01_build.sh` | `adm_02_run.sh` (production only) |
-| model (26.11.6 or later) | `.env`, `src/linkml`, `tests/reference` | – | compose (pull; `just build` is not run) | compose |
-
-The skip paths are those the template READMEs recommend (handover B.5); the
-catalogue closes the gaps of the old meta repository (wf, ts).
+| Service | Build | Start |
+|---|---|---|
+| proxy | compose (pull) | compose, in two phases |
+| keycloak, schema, type, unit, model | compose (pull) | compose |
+| be, ui, ts-api | compose | compose |
+| ct | `adm_01_build.sh` | runs on demand |
+| ts | compose (pull) + `adm_01_plugins.sh` | `adm_02_run.sh` |
+| wf | `adm_01_build.sh` | `adm_02_run.sh` |
+| lab | `adm_01_build.sh` | `adm_02_run.sh` (production only) |
 
 **Start order:** networks → proxy (Traefik only) → keycloak, be, ui, schema, type,
 unit, model → proxy (all services, oauth2-proxy needs the realm) → Git server for wf
@@ -287,7 +285,7 @@ protected: true                               # a stage: no down --purge, no reb
 The list form stays valid. `compile` rejects an unknown service, a host for a
 service without one, a service without a host when there is no `hosts.suffix`,
 an external service that has no host of its own (ct, ts-api), and a local service
-whose dependency is neither local nor external (catalogue `DEPENDENCIES`; ts-api
+whose dependency is neither local nor external (`needs` in `data/services.yaml`; ts-api
 needs ts locally). Keycloak is the only service whose secrets cross servers:
 `ifdd-meta keycloak secrets --realm R` prints the client secrets of a realm as
 `VARIABLE=value` lines on stdout (never to a terminal), and `create` on the

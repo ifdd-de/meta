@@ -16,14 +16,10 @@ from pathlib import Path
 import yaml
 
 from . import gitserver
-from .catalogue import PERSIST, PERSIST_VOLUMES, SERVICES
+from .catalogue import CATALOGUE, SERVICES
 from .create import STATE_DIR, STATE_FILE, CreateError, load_state, select
 from .runner import Run
 from .settings import Settings
-
-#: Services that only pull upstream images when built (model: nginx; its builder
-#: `just build` is not run here).
-PULL_ONLY = ("proxy", "keycloak", "schema", "type", "unit", "ts", "model")
 
 #: Start order (D4: Keycloak before be and ui). The proxy starts twice: Traefik
 #: alone first, all its services (oauth2-proxy needs the realm) after the others.
@@ -87,7 +83,7 @@ def build(settings: Settings, run: Run, only: Iterable[str] | None = None) -> No
             run.command(["docker", "compose", "pull"], cwd=path)
             continue
         run.overview(f"Building {service} ({environment})")
-        if service in PULL_ONLY:
+        if CATALOGUE[service].pull_only:
             run.command([*compose(settings), "pull"], cwd=path)
         if service == "ts":
             run.command(["./adm_01_plugins.sh"], cwd=path)
@@ -97,7 +93,7 @@ def build(settings: Settings, run: Run, only: Iterable[str] | None = None) -> No
             run.command(["./adm_01_build.sh", environment], cwd=path)
         elif service == "lab":
             run.command(["./adm_01_build.sh"], cwd=path)
-        elif service not in PULL_ONLY:
+        elif not CATALOGUE[service].pull_only:
             run.command([*compose(settings), "build"], cwd=path)
 
 
@@ -165,7 +161,7 @@ def down(
                 " (an instance of an older template), nothing to stop"
             )
             continue
-        keep = PERSIST_VOLUMES.get(service, ()) if purge else ()
+        keep = CATALOGUE[service].persist_volumes if purge and service in CATALOGUE else ()
         run.overview(f"Stopping {service}" + (" and removing its volumes" if purge else ""))
         command = [*_compose_for(settings, service), "down", "--remove-orphans"]
         if purge and not keep:
@@ -336,7 +332,7 @@ def refuse_if_protected(settings: Settings, what: str) -> None:
 
 def _keep_persistent(settings: Settings, instances: dict[str, Path], run: Run) -> None:
     for service, path in instances.items():
-        for relative in PERSIST.get(service, ()):
+        for relative in CATALOGUE[service].persist if service in CATALOGUE else ():
             source = path / relative
             if source.is_dir():
                 target = settings["persist"] / service / relative

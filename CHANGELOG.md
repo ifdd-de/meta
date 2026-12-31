@@ -4,6 +4,13 @@ The version scheme follows the other IFDD repositories: `YY.MM.XY`, X is the
 variant (0 development/demo, 1 first production variant, …), Y the attempt;
 releases before 26.11.11 followed `YY.MM.N`.
 
+## [Unreleased]
+
+- What the tool knows about a service stands in one entry of
+  `data/services.yaml`; before, it was spread over 15 tables in three modules.
+  The generated files stay the same. `keycloak secrets` prints its lines in
+  the order of the services.
+
 ## [26.12.13] - 2026-12-31
 
 - Version aligned across all ifdd-de repositories (26.12.13); demo, examples

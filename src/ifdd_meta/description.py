@@ -11,15 +11,8 @@ from typing import Any
 
 import yaml
 
-from .catalogue import (
-    DASHBOARD_LABEL,
-    DEPENDENCIES,
-    GIT_LABEL,
-    HOST_LABELS,
-    LOCAL_DEPENDENCIES,
-    PORT_443_ONLY,
-)
-from .settings import DEFAULT_SERVICES, SERVICES, TLS_MODES, WF_GIT_MODES
+from .catalogue import CATALOGUE, DASHBOARD_LABEL, GIT_LABEL, SERVICES
+from .settings import DEFAULT_SERVICES, TLS_MODES, WF_GIT_MODES
 
 _LABEL = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 _REALM = re.compile(r"[a-z0-9][a-z0-9_-]*")
@@ -234,7 +227,7 @@ def _check_port(path: Path, port: int, tls: str, services: list[str]) -> None:
         return
     if tls == "letsencrypt":
         raise DescriptionError(f"{path}: hosts.port: tls letsencrypt needs port 443")
-    fixed = [s for s in PORT_443_ONLY if s in services]
+    fixed = [s for s in SERVICES if s in services and CATALOGUE[s].port_443_only]
     if fixed:
         raise DescriptionError(
             f"{path}: hosts.port: {', '.join(fixed)} build their URLs without a port; use 443"
@@ -286,16 +279,17 @@ def _blocks(path: Path, raw: dict) -> tuple[list[str], list[str], dict[str, str]
         is_external = block.get("external", False)
         if not isinstance(is_external, bool):
             raise DescriptionError(f"{where}.external must be true or false")
-        if is_external and name not in HOST_LABELS:
+        label = CATALOGUE[name].host
+        if is_external and not label:
             raise DescriptionError(f"{where}: only a service with a host can be external")
         if "ref" in block:
             if not isinstance(block["ref"], str) or not block["ref"].strip():
                 raise DescriptionError(f"{where}.ref must be a non-empty text")
             refs[name] = block["ref"].strip()
         if host is not None:
-            if name not in HOST_LABELS and name != "proxy":
+            if not label and name != "proxy":
                 raise DescriptionError(f"{where}: {name} has no host of its own")
-            names[HOST_LABELS.get(name, DASHBOARD_LABEL)] = host
+            names[label or DASHBOARD_LABEL] = host
         (external if is_external else services).append(name)
     if not services:
         raise DescriptionError(f"{path}: services: no local service")
@@ -391,8 +385,11 @@ def _check_hosts(path, services, external, names, suffix, wf_git) -> None:
     """Without hosts.suffix every service with a host needs a host in its block."""
     if not names or suffix:
         return
-    missing = [s for s in SERVICES if s in [*services, *external] and s in HOST_LABELS
-               and HOST_LABELS[s] not in names]  # fmt: skip
+    missing = [
+        name
+        for name, service in CATALOGUE.items()
+        if name in [*services, *external] and service.host and service.host not in names
+    ]
     if "wf" in services and wf_git == "local" and GIT_LABEL not in names:
         missing.append("git")
     if missing:
@@ -405,13 +402,13 @@ def _check_hosts(path, services, external, names, suffix, wf_git) -> None:
 def _check_dependencies(path, services, external) -> None:
     present = {*services, *external}
     for service in services:
-        lacking = [d for d in DEPENDENCIES.get(service, ()) if d not in present]
+        lacking = [d for d in CATALOGUE[service].needs if d not in present]
         if lacking:
             raise DescriptionError(
                 f"{path}: {service} needs {', '.join(lacking)}: add it as a local service "
                 "or as external: true"
             )
-        not_local = [d for d in LOCAL_DEPENDENCIES.get(service, ()) if d not in services]
+        not_local = [d for d in CATALOGUE[service].needs_local if d not in services]
         if not_local:
             raise DescriptionError(
                 f"{path}: {service} needs {', '.join(not_local)} on the same server"

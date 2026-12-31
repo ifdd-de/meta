@@ -1,0 +1,133 @@
+# What ifdd-meta knows about each service: one entry per service, in the order
+# in which create and the generated files list them. Data of the tool, not
+# configuration of an installation. The start order is START in services.py.
+#
+# host            first label of its public host name; missing: no host of its own
+# needs           services it calls; compile stops unless each is local or external
+# needs_local     services it needs on the same server
+# skip            paths `cruft update` must not touch, as the template READMEs
+#                 and docs recommend
+# trusts_ca       calls others through the proxy: gets the local CA and ca_certs
+# build_ca        needs ca_certs only to build its image (npm behind a
+#                 TLS-intercepting web proxy)
+# ca_setting      setting that names the CA file inside the container; emptied
+#                 with Let's Encrypt, so that the system trust store is used
+# pull_only       build only pulls upstream images
+# port_443_only   its template knows only the host, not the URL (hosts.port)
+# refuses_root    its hooks refuse to run as root
+# persist         paths that survive `down --purge`
+# persist_volumes Docker volumes (Compose names) that survive `down --purge`
+# client_secret   from keycloak/.env into the instance. kind file: a whole file,
+#                 if the template has it; new-file: a whole file, created with
+#                 0600 if missing; env: a line of a .env file; kestra:
+#                 SECRET_<name>, base64
+# wheel           optional wheel of an unreleased build: package, file pattern
+
+proxy:
+  skip: [.env, secrets, certs, letsencrypt, logs, traefik/private]
+  pull_only: true
+  persist: [letsencrypt/acme.json]   # the ACME state
+  client_secret:
+    variable: IFDD_KEYCLOAK_PROXY_CLIENT_SECRET
+    kind: file
+    path: secrets/oauth2_proxy_client_secret
+
+keycloak:
+  host: id
+  skip: [.env]
+  pull_only: true
+  refuses_root: true
+  # Database dumps: added to, never deleted, and put back into the next
+  # instance for adm_backup_restore.sh.
+  persist: [backups]
+
+be:
+  host: rest
+  needs: [keycloak, schema]
+  skip: [.env, envs, certs, app/routers, app/settings.py, tests]
+  trusts_ca: true
+  wheel: {package: be-core, pattern: ifdd_be_core-*.whl}
+
+ui:
+  host: ui
+  needs: [keycloak, be, type, unit]
+  skip: [.env, envs, src/private, src/Env.js, certs]
+  build_ca: true
+
+schema:
+  host: schema
+  skip: [.env, examples]
+  pull_only: true
+
+type:
+  host: type
+  skip: [.env, examples]
+  pull_only: true
+
+unit:
+  host: unit
+  skip: [.env, examples]
+  pull_only: true
+
+ct:
+  needs: [keycloak, be, schema]
+  skip: [.env, certs, data, plugins, private, tests/private]
+  trusts_ca: true
+  ca_setting: {path: .env, variable: IFDD_CT_CA_BUNDLE}
+  client_secret:
+    variable: IFDD_KEYCLOAK_CT_CLIENT_SECRET
+    kind: env
+    path: .env
+    name: IFDD_CT_OIDC_CLIENT_SECRET
+
+ts:
+  host: ts
+  needs: [keycloak, be]
+  skip: [.env, secrets, grafana/dashboards/private]
+  trusts_ca: true
+  pull_only: true
+  port_443_only: true
+  refuses_root: true
+  client_secret:
+    variable: IFDD_KEYCLOAK_TS_CLIENT_SECRET
+    kind: file
+    path: secrets/oidc_client_secret
+
+ts-api:                              # below the host of ts
+  needs: [keycloak, type, unit, ts]
+  needs_local: [ts]                  # writes into the ingest network of ts
+  skip: [.env, certs]
+  trusts_ca: true
+  port_443_only: true
+  wheel: {package: ts-core, pattern: ifdd_ts_core-*.whl}
+
+wf:
+  host: wf
+  needs: [keycloak, be]
+  skip: [.env, secrets, certs]
+  trusts_ca: true
+  port_443_only: true
+  client_secret:
+    variable: IFDD_KEYCLOAK_API_CLIENT_SECRET
+    kind: kestra
+    path: secrets/kestra.env
+    name: IFDD_API_CLIENT_SECRET
+
+lab:
+  host: lab
+  needs: [keycloak, be]
+  skip: [.env, secrets, certs, hub/config.d]
+  trusts_ca: true
+  port_443_only: true
+  # The Docker-in-Docker daemon with the homes; the next instance of the same
+  # name finds it again.
+  persist_volumes: [dind-data]
+  client_secret:                     # no such file in the template (its README creates it)
+    variable: IFDD_KEYCLOAK_LAB_CLIENT_SECRET
+    kind: new-file
+    path: secrets/oidc_client_secret
+
+model:
+  host: model
+  skip: [.env, src/linkml, tests/reference]
+  pull_only: true                    # nginx; its builder `just build` is not run here

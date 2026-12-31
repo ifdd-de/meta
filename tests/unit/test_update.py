@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from ifdd_meta import create, update
-from ifdd_meta.catalogue import SKIPS
+from ifdd_meta.catalogue import CATALOGUE
 from ifdd_meta.runner import Run
 from ifdd_meta.settings import load
 
@@ -238,7 +238,7 @@ def test_files_stay_as_create_wrote_them(tmp_path, templates):
     path = settings["workdir"] / "backend"
     assert (path / "README.md").read_text() == "own readme\n"
     assert json.loads((path / ".cruft.json").read_text())["skip"] == [
-        *SKIPS["be"],
+        *CATALOGUE["be"].skip,
         "README.md",
         "private/token.txt",
     ]
@@ -255,7 +255,7 @@ def test_files_stay_as_create_wrote_them(tmp_path, templates):
     assert "IFDD_BE_VERSION=2" in (path / ".env").read_text()  # the update did happen
     assert git(path, "status", "--porcelain") == ""
     assert json.loads((path / ".cruft.json").read_text())["skip"] == [
-        *SKIPS["be"],
+        *CATALOGUE["be"].skip,
         "README.md",
         "private/token.txt",
     ]

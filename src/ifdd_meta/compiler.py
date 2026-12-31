@@ -9,6 +9,7 @@ template variable except the versions (rule B.3).
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
@@ -19,12 +20,13 @@ import yaml
 from . import yamltext
 from .catalogue import (
     CA_BUNDLE,
+    CATALOGUE,
     DASHBOARD_LABEL,
     GIT_LABEL,
     GIT_REPOSITORY,
     GIT_USER,
-    HOST_LABELS,
     LAB_CLIENT_ID,
+    having,
 )
 from .description import Description
 
@@ -123,7 +125,7 @@ def derive(description: Description, values: dict) -> dict[str, str]:
     services = set(d.services)
     realm_url = f"{d.url('id')}/realms/{d.realm}"
     endpoint = f"{realm_url}/protocol/openid-connect"
-    url = {label: d.url(label) for label in HOST_LABELS.values()}
+    url = {label: d.url(label) for label in _labels(having("host"))}
     gate_on = "wf" in services and values["ifdd_wf_enable_sso"] == "y"
     backend_client = values["ifdd_oidc_backend_client_id"]
     proxy_slug = _render(values["ifdd_proxy_prj_slug"], values)
@@ -229,9 +231,14 @@ def _local_git(description: Description) -> bool:
     return "wf" in description.services and description.wf_git == "local"
 
 
+def _labels(services: Iterable[str]) -> list[str]:
+    """Host labels of these services; some have no host of their own."""
+    return [CATALOGUE[s].host for s in services if CATALOGUE[s].host]
+
+
 def _internal_hosts(description: Description) -> list[str]:
     """Hosts of the selected services, and the local Git server for wf."""
-    names = [description.host(HOST_LABELS[s]) for s in description.services if s in HOST_LABELS]
+    names = [description.host(label) for label in _labels(description.services)]
     if _local_git(description):
         names.append(description.host(GIT_LABEL))
     return names
