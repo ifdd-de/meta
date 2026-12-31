@@ -296,8 +296,9 @@ After `create` and `update`, in the work directory (realm `ifdd`, host
 docker compose --project-directory keycloak -f keycloak/docker-compose-production.yml \
     exec -T keycloak bash -se <<'EOF'
 kcadm() { /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kcadm.config; }
+export KC_CLI_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD"
 kcadm config credentials --server http://localhost:8080 --realm master \
-    --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD"
+    --user "$KC_BOOTSTRAP_ADMIN_USERNAME"
 id=$(kcadm get clients -r ifdd -q clientId=ifdd-proxy --fields id --format csv --noquotes)
 kcadm update "clients/$id" -r ifdd -s 'redirectUris=["https://wf.demo.test/oauth2/callback"]'
 rm /tmp/kcadm.config

@@ -281,9 +281,10 @@ def _sign_certificate(settings: Settings, run: Run, only: Iterable[str] | None) 
         except StepError as error:
             for file in files:
                 shutil.move(Path(kept) / file.name, file)
+            reason = str(error).splitlines()[-1]
             raise UpdateError(
-                f"proxy: no new certificate, the old one is back ({error}); the script reuses "
-                "the CA from template release 26.12.14 on"
+                f"proxy: no new certificate, the old one is back: {reason}\n(adm_01_certs.sh "
+                "reuses the local CA from release 26.12.14 of the template on)"
             ) from None
 
 
