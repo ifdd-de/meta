@@ -213,8 +213,8 @@ uv run ifdd-meta --settings path/to/ifdd-meta.yaml create --only be,ui  # some
 `create` runs `cruft create` for every service with its skip list and the
 template reference of the settings, then copies optional wheels, creates the
 local CA (TLS mode `local-ca`) and copies the client secrets from
-`keycloak/.env` into the instances that use them. It never overwrites an
-existing instance. Run it as a normal user: the hooks of keycloak and ts refuse
+`keycloak/.env` into the instances that use them. It makes the instances that
+are missing and never overwrites an existing one. Run it as a normal user: the hooks of keycloak and ts refuse
 root. The console shows one line per step; the full output is in
 `<workdir>/logs/` (mode 0600), `--verbose` shows it as well.
 
@@ -236,7 +236,8 @@ uv run ifdd-meta --settings path/to/ifdd-meta.yaml update [--only be,ui]
 Later template changes reach an existing installation one way: from the
 template repositories into the instances, never back. Change the references
 in the description (`templates.ref`, or `ref` of a service), run `compile`, then
-`update`. Per instance that is behind its reference, `update` runs
+`update`. Per instance that is behind its reference, or was made with other
+values than the variables file now has, `update` runs
 `cruft update` and commits the result ("Update be to v26.11.2"). The result is
 what a fresh `create` at that reference gives:
 
@@ -258,6 +259,59 @@ tree; at the first conflict `update` stops and leaves that instance
 uncommitted, the following ones untouched. `update` builds and starts nothing:
 run `build`, `up` and `test` afterwards. To undo an update of one instance:
 `git -C <instance> reset --hard HEAD~1`, then compare `.env` with `dotenv.dist`.
+
+## Change the services
+
+Add or remove blocks in the description at any time, then:
+
+```bash
+ifdd-meta compile installation.yaml
+ifdd-meta create                # makes the instances that are missing
+ifdd-meta update --check        # which existing instances have to follow
+ifdd-meta update
+ifdd-meta local-setup           # new host names (/etc/hosts), if you use it
+ifdd-meta build --only ts,ts-api
+ifdd-meta up
+```
+
+`create` leaves existing instances alone. `update` also takes changed values of
+the description to them, without a new template release; with new host names the
+proxy gets a new certificate from the same local CA, so nobody has to trust
+another one. An instance keeps its slug and its networks: `update` refuses
+other values, and another `prefix`.
+
+A removed service keeps its instance and its data and goes on running. `status`
+and `update` name it; stop it with `ifdd-meta down --only <service>`. Delete the
+directory and its volumes yourself when you are sure; `down --purge` takes it
+along.
+
+Keycloak imports a realm only once, so two services need steps by hand if they
+come later:
+
+**wf** sits behind the login gate, which is then new to Keycloak and the proxy.
+After `create` and `update`, in the work directory (realm `ifdd`, host
+`wf.demo.test`):
+
+```bash
+docker compose --project-directory keycloak -f keycloak/docker-compose-production.yml \
+    exec -T keycloak bash -se <<'EOF'
+kcadm() { /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kcadm.config; }
+kcadm config credentials --server http://localhost:8080 --realm master \
+    --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD"
+id=$(kcadm get clients -r ifdd -q clientId=ifdd-proxy --fields id --format csv --noquotes)
+kcadm update "clients/$id" -r ifdd -s 'redirectUris=["https://wf.demo.test/oauth2/callback"]'
+rm /tmp/kcadm.config
+EOF
+grep '^IFDD_PROXY_OIDC_' proxy/dotenv.dist >> proxy/.env
+openssl rand -base64 32 | tr '+/' '-_' | tr -d '\n' > proxy/secrets/oauth2_proxy_cookie_secret
+sed -n 's/^IFDD_KEYCLOAK_PROXY_CLIENT_SECRET=//p' keycloak/.env | tr -d '\n' \
+    > proxy/secrets/oauth2_proxy_client_secret
+chmod 644 proxy/secrets/oauth2_proxy_*   # for the user of the container; secrets/ itself is 0700
+```
+
+**lab** needs its client in the realm first ("Adding the lab client" in
+`docs/en/realm.md` of the keycloak instance) and the secret in `keycloak/.env`;
+`create` stops before it makes anything while the secret is missing.
 
 ## Host names and the local CA
 

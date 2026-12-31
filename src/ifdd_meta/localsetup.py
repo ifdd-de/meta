@@ -56,20 +56,31 @@ def _hosts(hosts: Path, installation: str, remove: bool, platform: str, etc_host
         raise LocalSetupError(f"{hosts} missing; run 'ifdd-meta compile' first")
     if begin not in hosts.read_text(encoding="utf-8").splitlines():
         return [f"# {hosts} lists DNS records (public names): create them in the DNS"]
-    present = etc_hosts.is_file() and begin in etc_hosts.read_text(encoding="utf-8").splitlines()
+    present = _block(etc_hosts, begin, end)
+    pattern = f"/^{begin}$/,/^{end}$/d"
+    in_place = ["-i", ""] if platform == "darwin" else ["-i"]
+    delete = shlex.join(["sudo", "sed", *in_place, pattern, str(etc_hosts)])
     if remove:
         if not present:
             return [f"# {etc_hosts} holds no block of {installation}"]
-        pattern = f"/^{begin}$/,/^{end}$/d"
-        in_place = ["-i", ""] if platform == "darwin" else ["-i"]
-        command = ["sudo", "sed", *in_place, pattern, str(etc_hosts)]
-        return [f"# Remove the host names of {installation} from {etc_hosts}", shlex.join(command)]
-    if present:
+        return [f"# Remove the host names of {installation} from {etc_hosts}", delete]
+    if present == _block(hosts, begin, end):
         return [f"# {etc_hosts} holds the block of {installation} already"]
+    old = [f"# The names of {installation} in {etc_hosts} changed: remove the old block", delete]
     return [
+        *(old if present else []),
         f"# Host names of {installation} into {etc_hosts}",
         f"sudo tee -a {shlex.quote(str(etc_hosts))} < {shlex.quote(str(hosts))} > /dev/null",
     ]
+
+
+def _block(path: Path, begin: str, end: str) -> list[str]:
+    """The lines from begin to end; empty without a block."""
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    if begin not in lines:
+        return []
+    rest = lines[lines.index(begin) :]
+    return rest[: rest.index(end) + 1] if end in rest else rest
 
 
 def _ca(settings: Settings, installation: str, remove: bool, platform: str) -> list[str]:

@@ -17,7 +17,7 @@ import yaml
 
 from . import gitserver
 from .catalogue import CATALOGUE, SERVICES
-from .create import STATE_DIR, STATE_FILE, CreateError, load_state, select
+from .create import STATE_DIR, STATE_FILE, CreateError, load_state, removed, select
 from .runner import Run
 from .settings import Settings
 
@@ -48,11 +48,13 @@ def compose(settings: Settings) -> list[str]:
     return ["docker", "compose", "-f", f"docker-compose-{settings['environment']}.yml"]
 
 
-def _instances(settings: Settings, only: Iterable[str] | None) -> dict[str, Path]:
+def _instances(
+    settings: Settings, only: Iterable[str] | None, also: Iterable[str] = ()
+) -> dict[str, Path]:
     state = load_state(settings)
     if not state:
         raise CreateError(f"no instances in {settings['workdir']}; run 'create' first")
-    wanted = select(settings, only)
+    wanted = select(settings, only, also)
     instances = {
         service: settings["workdir"] / state[service]
         for service in SERVICES
@@ -148,7 +150,9 @@ def down(
         raise CreateError("--purge removes the whole installation; do not combine it with --only")
     if purge:
         refuse_if_protected(settings, "down --purge")
-    instances = _instances(settings, only)
+    # Also what the description no longer names: it may still run, and a purge that
+    # left it would fail at the shared networks.
+    instances = _instances(settings, only, removed(settings))
     order = list(dict.fromkeys(service for service, _ in reversed(START)))
     order += [service for service in instances if service not in order]
     for service in order:

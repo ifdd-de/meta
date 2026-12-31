@@ -24,6 +24,16 @@ releases before 26.11.11 followed `YY.MM.N`.
 - Descriptions to copy: `docs/examples/static`, `core`, `timeseries`, `full`.
 - ts, wf and lab no longer need be: `compile` warns that they use it. A service
   with a host now needs the proxy.
+- `create` makes only the instances that are missing; before, it stopped at the
+  first existing one. It stops before it makes anything if an existing Keycloak
+  has no client for a new service.
+- `update` also finds instances made with other values than the description now
+  has, without a new template release. It signs a new certificate from the
+  present local CA for new host names (needs the template proxy 26.12.14),
+  refuses another slug, network or prefix, and names services without an
+  instance and instances without a service.
+- `status` names removed services, `down --only` stops them and `down --purge`
+  takes them along. `local-setup` replaces an outdated block in `/etc/hosts`.
 - `compile` names the place of a wrong value and the most similar variable.
 - What the tool knows about a service stands in one entry of
   `data/services.yaml`; before, it was spread over 15 tables in three modules.

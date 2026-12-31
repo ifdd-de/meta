@@ -290,7 +290,8 @@ jobs:
 
   # A part of the services: time series, workflows and notebooks without be,
   # with a prefix. compile only warns that these services use be; here they
-  # have to start and answer without it.
+  # have to start and answer without it. wf and model come later, into the
+  # running installation, with the steps of the README ("Change the services").
   without-be:
     name: integration (without be)
     runs-on: ubuntu-latest
@@ -324,13 +325,15 @@ jobs:
           mkdir small
           sed 's/^installation: .*/installation: small\nprefix: small/' \
             docs/examples/timeseries/installation.yaml > small/installation.yaml
-          printf '  wf: {}\n  lab: {}\n' >> small/installation.yaml
+          printf '  lab: {}\n' >> small/installation.yaml
           if [ -n "$REF" ]; then
             sed -i "s|^  ref: .*|  ref: $REF|" small/installation.yaml
           fi
+          # The script that reuses the local CA is not in v26.12.13 yet.
+          sed -i 's|^  proxy: {}|  proxy: {ref: main}|' small/installation.yaml
           cat small/installation.yaml
           ifdd-meta compile small/installation.yaml 2>&1 | tee compile.txt
-          for service in ts wf lab; do grep -q "$service uses be" compile.txt; done
+          for service in ts lab; do grep -q "$service uses be" compile.txt; done
           ifdd-meta --settings "$SETTINGS" config check
           ifdd-meta --settings "$SETTINGS" create
 
@@ -338,6 +341,28 @@ jobs:
         run: |
           ifdd-meta --settings "$SETTINGS" local-setup | grep -v '^#' | bash -e
           ifdd-meta --settings "$SETTINGS" build
+          ifdd-meta --settings "$SETTINGS" up
+          ifdd-meta --settings "$SETTINGS" status
+
+      - name: Add wf and model
+        run: |
+          ca() { sha256sum < small/work/small-proxy/certs/ca.crt; }
+          before=$(ca)
+          printf '  wf: {}\n  model: {}\n' >> small/installation.yaml
+          ifdd-meta compile small/installation.yaml
+          ifdd-meta --settings "$SETTINGS" update --check | tee check.txt
+          grep -q 'wf: no instance yet' check.txt
+          grep -q 'proxy: would sign a new certificate, for .*wf.demo.test' check.txt
+          ifdd-meta --settings "$SETTINGS" create
+          ifdd-meta --settings "$SETTINGS" update
+          [ "$(ca)" = "$before" ]
+          # The block of the README that belongs to wf, as it stands there.
+          python tools/ci/readme_block.py 'docker compose --project-directory keycloak' \
+            | sed 's# keycloak/# small-keycloak/#g; s# proxy/# small-proxy/#g; s#directory keycloak#directory small-keycloak#' \
+            > small/wf-later.sh
+          (cd small/work && bash -euo pipefail ../wf-later.sh)
+          ifdd-meta --settings "$SETTINGS" local-setup | grep -v '^#' | bash -e
+          ifdd-meta --settings "$SETTINGS" build --only wf,model
           ifdd-meta --settings "$SETTINGS" up
           ifdd-meta --settings "$SETTINGS" status
 
@@ -358,13 +383,32 @@ jobs:
           200 https://git.demo.test/api/healthz
           302 https://wf.demo.test/
           200 https://lab.demo.test/hub/health
+          200 https://model.demo.test/v1/
           EOF
           [ -z "$failed" ]
+          # Keycloak answers 400 instead of its login page to an unknown redirect URI.
+          curl -sS -L -c small/jar -b small/jar --cacert small/work/small-proxy/certs/ca.crt \
+            -o /dev/null -w '%{http_code} %{url_effective}\n' https://wf.demo.test/ \
+            | sed 's/?.*//' | tee login.txt
+          grep -q '^200 https://id.demo.test/' login.txt
 
       - name: Integration tests
         env:
           IFDD_META_TESTS: write
         run: ifdd-meta --settings "$SETTINGS" test -v
+
+      - name: Remove model
+        run: |
+          sed -i '/^  model:/d' small/installation.yaml
+          ifdd-meta compile small/installation.yaml
+          ifdd-meta --settings "$SETTINGS" status | grep 'model: no longer in the description'
+          ifdd-meta --settings "$SETTINGS" update
+          ifdd-meta --settings "$SETTINGS" down --only model
+          ifdd-meta --settings "$SETTINGS" up
+          ifdd-meta --settings "$SETTINGS" status
+          test -d small/work/small-model
+          ifdd-meta --settings "$SETTINGS" down --purge
+          test ! -e small/work/small-model
 
       - name: Logs
         if: failure()

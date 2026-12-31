@@ -165,8 +165,7 @@ def test_existing_instances_are_never_overwritten(tmp_path, templates):
     settings = settings_for(tmp_path, templates, "services: [be]\n")
     run_create(settings)
     (settings["workdir"] / "backend" / "README.md").write_text("mine")
-    with pytest.raises(create.CreateError, match="instances exist already: be"):
-        run_create(settings)
+    assert run_create(settings)[0] == {"be": "backend"}
     assert (settings["workdir"] / "backend" / "README.md").read_text() == "mine"
 
 

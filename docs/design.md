@@ -126,8 +126,8 @@ ts client → `time-series/secrets/`, proxy client → `proxy/secrets/`, ct clie
 | `config check` | files found and parsed; every key of the variables file defined by at least one template at the chosen ref; every template variable present (except versions), a missing one is an error; no secret-like names; settings valid | nothing |
 | `compile` | writes the variables file and the other files from a description (section 10); `--check` only compares | generated files |
 | `config show` | effective settings with the source of each value | nothing |
-| `create` | `cruft create` per service with skips and ref; wheels; local CA (`tls: local-ca`: `proxy/adm_01_certs.sh`, `ca.crt` into `certs/` of be, ct, ts, ts-api, wf, lab); client secrets from `keycloak/.env`; instance directories recorded in `<workdir>/.ifdd-meta/instances.json`; every instance a local Git repository with one commit and no remote (identity from the Git configuration only; stops if a secret-like file would be committed); refuses existing instances and, for keycloak and ts, root | work directory |
-| `update` | per instance behind its reference `cruft update` with the values of the variables file and the changed defaults the template owns, refreshed private variables and the skip list of `create`; new `*.dist` defaults into `.env` where the old default is still set; stop at the first conflict; one commit per instance; `--check` shows what would change | instances |
+| `create` | makes the missing instances: `cruft create` per service with skips and ref; wheels; local CA (`tls: local-ca`: `proxy/adm_01_certs.sh`, `ca.crt` into `certs/` of be, ct, ts, ts-api, wf, lab); client secrets from `keycloak/.env`; instance directories recorded in `<workdir>/.ifdd-meta/instances.json`; every instance a local Git repository with one commit and no remote (identity from the Git configuration only; stops if a secret-like file would be committed); refuses existing instances and, for keycloak and ts, root | work directory |
+| `update` | per instance behind its reference or made with other values: `cruft update` with the values of the variables file and the changed defaults the template owns, refreshed private variables and the skip list of `create`; new `*.dist` defaults into `.env` where the old default is still set; stop at the first conflict; one commit per instance; `--check` shows what would change | instances |
 | `local-setup` | prints the `sudo` commands for the `/etc/hosts` block of `hosts.txt` and for trusting the local CA (macOS: System keychain; Debian/Ubuntu: `update-ca-certificates`); `--remove` prints the commands that undo them; runs nothing | nothing |
 | `update` | `cruft update` per instance, `--set` passed as `--variables-to-update`; lists `.rej` files and fails on them | instances |
 | `build` | images of all or selected services | images |
@@ -142,7 +142,15 @@ ts client → `time-series/secrets/`, proxy client → `proxy/secrets/`, ct clie
 | `docs render` | the instance chapter (former `.adm_docs`) with the same variables | output directory |
 
 Every command takes `--only SERVICE[,…]`. Commands are idempotent where the
-underlying tools allow it; `create` refuses an existing instance.
+underlying tools allow it; `create` leaves an existing instance alone and makes only the missing ones.
+
+**Changing an installation.** `update` resolves the variables file with cookiecutter
+(slugs are templates there, choices whole lists) and compares it with the values in
+`.cruft.json`; that finds a changed value without a new template commit. Names on the
+Docker host (`*_prj_slug`, `*_network`) are fixed for the life of an instance, so
+`update` refuses them. The certificate is compared by its names, not by the change, so a
+run that stopped in between is made up for by the next one. A service that leaves the
+description is only reported: its data are worth more than a tidy directory.
 
 ## 7. Output
 

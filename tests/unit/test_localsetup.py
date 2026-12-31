@@ -77,6 +77,18 @@ def test_linux_hosts_block_added_once_and_removed(tmp_path, ca_file):
     )
 
 
+def test_a_changed_hosts_block_is_replaced(tmp_path, ca_file):
+    settings = installation(tmp_path, ca_file[0])
+    hosts = tmp_path / "etc-hosts"
+    hosts.write_text("127.0.0.1 localhost\n" + (tmp_path / "hosts.txt").read_text())
+    new = (tmp_path / "hosts.txt").read_text().replace(" ui.demo.test", " ui.demo.test new.test")
+    (tmp_path / "hosts.txt").write_text(new)
+    lines = commands(localsetup.commands(settings, platform="linux", etc_hosts=hosts))
+    for line in lines[:2]:
+        run_without_sudo(line)
+    assert hosts.read_text() == "127.0.0.1 localhost\n" + new
+
+
 def test_macos_commands(tmp_path, ca_file):
     ca, fingerprint = ca_file
     settings = installation(tmp_path, ca)

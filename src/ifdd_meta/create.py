@@ -2,7 +2,8 @@
 
 Per service ``cruft create`` with the skip list and the chosen reference; then
 optional wheels, the local CA (TLS mode ``local-ca``) and the client secrets
-from ``keycloak/.env``. Existing instances are never overwritten. At the end
+from ``keycloak/.env``. ``create`` makes the instances that are missing;
+existing ones are never overwritten, ``update`` takes changes to them. At the end
 every instance becomes a local Git repository (no remote) with a first commit,
 so that ``cruft update`` can merge later template changes.
 """
@@ -60,14 +61,38 @@ def _save_state(settings: Settings, state: dict[str, str]) -> None:
     path.write_text(json.dumps(ordered, indent=2) + "\n", encoding="utf-8")
 
 
-def select(settings: Settings, only: Iterable[str] | None) -> tuple[str, ...]:
+def removed(settings: Settings, state: dict[str, str] | None = None) -> tuple[str, ...]:
+    """Services with an instance that the settings no longer name."""
+    state = load_state(settings) if state is None else state
+    return tuple(
+        service
+        for service in SERVICES
+        if service in state
+        and service not in settings["services"]
+        and (settings["workdir"] / state[service]).is_dir()
+    )
+
+
+def removed_note(settings: Settings, service: str) -> str:
+    path = settings["workdir"] / load_state(settings)[service]
+    return (
+        f"{service}: no longer in the description; stop it with 'ifdd-meta down --only {service}'. "
+        f"Its instance ({path}) and its data stay"
+    )
+
+
+def select(
+    settings: Settings, only: Iterable[str] | None, also: Iterable[str] = ()
+) -> tuple[str, ...]:
+    """The services a command works on; ``also``: allowed besides those of the settings."""
+    services = (*settings["services"], *also)
     if not only:
-        return settings["services"]
+        return services
     wanted = set(only)
-    unknown = wanted - set(settings["services"])
+    unknown = wanted - set(services)
     if unknown:
         raise CreateError(f"not among the services of the settings: {', '.join(sorted(unknown))}")
-    return tuple(service for service in settings["services"] if service in wanted)
+    return tuple(service for service in services if service in wanted)
 
 
 def create(
@@ -76,9 +101,13 @@ def create(
     only: Iterable[str] | None = None,
     is_root: Callable[[], bool] = lambda: os.geteuid() == 0,
 ) -> dict[str, str]:
-    services = select(settings, only)
     variables = settings["variables"]
     workdir: Path = settings["workdir"]
+    state = load_state(settings)
+    services = _to_create(settings, state, select(settings, only), run)
+    if not services:
+        run.overview("Every instance exists; 'ifdd-meta update' takes changes to them")
+        return state
     if not variables.is_file():
         raise CreateError(f"variables file not found: {variables}")
     refusing = having("refuses_root")
@@ -88,13 +117,8 @@ def create(
             "(they write the user's ids for files on the host)"
         )
     _require_git_identity(workdir)
-    state = load_state(settings)
-    existing = [s for s in services if s in state and (workdir / state[s]).exists()]
-    if existing:
-        raise CreateError(
-            f"instances exist already: {', '.join(existing)}; "
-            "remove their directories or choose another work directory"
-        )
+    existing = [s for s in state if s not in services]
+    _require_client_secrets(settings, state, services)
     workdir.mkdir(parents=True, exist_ok=True)
 
     for service in services:
@@ -144,7 +168,53 @@ def create(
     _private_files(settings, state, services, run)
     for service in services:
         _commit(workdir / state[service], service, settings.ref(service), run)
+    if existing:
+        run.overview("Now run 'ifdd-meta update': existing instances may need the new services")
+    if "keycloak" in existing and "wf" in services:
+        run.overview(
+            "wf: its login gate is new to keycloak and proxy; some steps are left to you: "
+            "README of ifdd-meta, 'Change the services'"
+        )
     return state
+
+
+def _to_create(settings: Settings, state, services: tuple[str, ...], run: Run) -> tuple[str, ...]:
+    """The services without an instance. A half-made one (no Git repository yet) is an error."""
+    missing, half_made = [], []
+    for service in services:
+        path = settings["workdir"] / state[service] if service in state else None
+        if path is None or not path.exists():
+            missing.append(service)
+        elif not (path / ".git").exists():
+            half_made.append(str(path))
+        else:
+            run.note(f"{service}: exists ({path})")
+    if half_made:
+        raise CreateError(
+            f"no Git repository in {', '.join(half_made)}: an earlier 'create' stopped before "
+            "the end; delete these directories and run 'create' again"
+        )
+    return tuple(missing)
+
+
+def _require_client_secrets(settings: Settings, state, services: tuple[str, ...]) -> None:
+    """An existing Keycloak must have the clients of the new services (its realm is imported
+    only once); checked before anything is created."""
+    if "keycloak" not in state or "keycloak" in services:
+        return
+    source = settings["workdir"] / state["keycloak"] / ".env"
+    for service in services:
+        secret = CATALOGUE[service].client_secret
+        if secret is None:
+            continue
+        try:
+            copysecret.read_env(source, secret.variable)
+        except copysecret.SecretError as error:
+            raise CreateError(
+                f"{service}: {error}. The realm was imported before {service} belonged to the "
+                "installation: add its client to the realm (docs/en/realm.md of the keycloak "
+                "instance), put the secret there and run 'create' again"
+            ) from None
 
 
 #: Run git with the identity of the user's configuration only (no guessed address).
