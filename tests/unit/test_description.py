@@ -29,7 +29,7 @@ def test_demo_description_of_the_repository():
     description = load(path)
     assert description.host("rest") == "rest.demo.grid.example.ifdd.de"
     assert description.tls == "letsencrypt"
-    assert description.ref == "v26.12.13"
+    assert description.ref == "v26.12.14"
     # one release for every template; between two releases a commit for those ahead of it
     assert all(re.fullmatch(r"[0-9a-f]{40}", ref) for ref in description.refs.values())
 

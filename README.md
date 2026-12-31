@@ -117,7 +117,7 @@ installation: dev
 tls: letsencrypt
 realm: ifdd-dev
 templates:
-  ref: v26.12.13
+  ref: v26.12.14
 services:
   proxy: {}
   be: {host: data.dev.cache.example.ifdd.de}

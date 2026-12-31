@@ -106,7 +106,7 @@ jobs:
     env:
       # The release before the one in config/demo: the way the stages update.
       # Move it on with every release.
-      OLD_REF: v26.12.12
+      OLD_REF: v26.12.13
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -125,14 +125,16 @@ jobs:
 
       - name: Create at the older release
         run: |
+          # With the ifdd-meta of that release: the images in defaults.yaml belong to
+          # the templates of the same release (Keycloak needs its data file).
           mkdir -p "$RUNNER_TEMP/old" "$RUNNER_TEMP/fresh"
-          python - "$RUNNER_TEMP/old/installation.yaml" <<'PY'
-          import os, sys, yaml
-          description = yaml.safe_load(open("config/demo/installation.yaml"))
-          description["templates"] = {"ref": os.environ["OLD_REF"]}
-          yaml.safe_dump(description, open(sys.argv[1], "w"), sort_keys=False)
-          PY
+          git clone -q --depth 1 --branch "$OLD_REF" https://github.com/ifdd-de/meta "$RUNNER_TEMP/old-meta"
+          python -m venv "$RUNNER_TEMP/old-venv"
+          export PATH="$RUNNER_TEMP/old-venv/bin:$PATH"
+          pip install -q "$RUNNER_TEMP/old-meta"
+          cp "$RUNNER_TEMP/old-meta/config/demo/installation.yaml" "$RUNNER_TEMP/old/"
           cd "$RUNNER_TEMP/old"
+          grep -qx "  ref: $OLD_REF" installation.yaml
           ifdd-meta compile installation.yaml
           ifdd-meta create
 
@@ -150,40 +152,6 @@ jobs:
       - name: Same as a fresh create
         run: |
           (cd "$RUNNER_TEMP/fresh" && ifdd-meta compile installation.yaml && ifdd-meta create)
-          # Examples of type, the sources and references of model and the private
-          # files of ui are instance-owned (skip list): an update keeps the files
-          # of the older release, a fresh create has those of 26.12.13 (groups of
-          # terms, other backends and aspects of their own). Update this list with
-          # every release that changes them. The settings of be are new in
-          # 26.12.13: update reports them, the .env gets them by hand.
-          python tools/ci/compare_instances.py "$RUNNER_TEMP/old/work" "$RUNNER_TEMP/fresh/work" \
-            --known type/examples/json-ld/v1/base/index.jsonld \
-            --known type/examples/json-ld/v1/breaker.grid.example.ifdd.de/index.jsonld \
-            --known type/examples/json-ld/v1/function/index.jsonld \
-            --known type/examples/json-ld/v1/location/index.jsonld \
-            --known type/examples/json-ld/v1/maintenance.ops.example.ifdd.de/index.jsonld \
-            --known type/examples/json-ld/v1/organisation/index.jsonld \
-            --known type/examples/json-ld/v1/product/index.jsonld \
-            --known model/src/linkml/type/base.yaml \
-            --known model/src/linkml/type/breaker.grid.example.ifdd.de.yaml \
-            --known model/src/linkml/type/function.yaml \
-            --known model/src/linkml/type/location.yaml \
-            --known model/src/linkml/type/maintenance.ops.example.ifdd.de.yaml \
-            --known model/src/linkml/type/organisation.yaml \
-            --known model/src/linkml/type/product.yaml \
-            --known model/tests/reference/README.md \
-            --known model/tests/reference/type/base/index.jsonld \
-            --known model/tests/reference/type/breaker.grid.example.ifdd.de/index.jsonld \
-            --known model/tests/reference/type/climate.ops.example.ifdd.de/index.jsonld \
-            --known model/tests/reference/type/function/index.jsonld \
-            --known model/tests/reference/type/location/index.jsonld \
-            --known model/tests/reference/type/maintenance.ops.example.ifdd.de/index.jsonld \
-            --known model/tests/reference/type/organisation/index.jsonld \
-            --known model/tests/reference/type/product/index.jsonld \
-            --known frontend/src/Env.js \
-            --known frontend/src/private/README.md \
-            --known "backend/.env: IFDD_ROLE_NODES_ERASE" \
-            --known "backend/.env: IFDD_ROLE_NAMES_READ" \
-            --known "backend/.env: IFDD_BE_OTEL_ENABLED" \
-            --known "backend/.env: OTEL_EXPORTER_OTLP_ENDPOINT" \
-            --known "backend/.env: OTEL_SERVICE_NAME"
+          # Instance-owned files (skip list) stay as the older release made them:
+          # add --known INSTANCE/PATH for those a release changes (26.12.14: none).
+          python tools/ci/compare_instances.py "$RUNNER_TEMP/old/work" "$RUNNER_TEMP/fresh/work"

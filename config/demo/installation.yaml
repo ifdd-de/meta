@@ -10,8 +10,8 @@ realm: ifdd
 extra_realms: []
 context_root: ifdd.de
 templates:
-  # Every template at the release all repositories share (26.12.13).
-  ref: v26.12.13
+  # Every template at the release all repositories share (26.12.14).
+  ref: v26.12.14
 services:
   proxy: {}
   keycloak: {}

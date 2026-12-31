@@ -336,8 +336,6 @@ jobs:
           if [ -n "$REF" ]; then
             sed -i "s|^  ref: .*|  ref: $REF|" small/installation.yaml
           fi
-          # The script that reuses the local CA is not in v26.12.13 yet.
-          sed -i 's|^  proxy: {}|  proxy: {ref: main}|' small/installation.yaml
           cat small/installation.yaml
           ifdd-meta compile small/installation.yaml 2>&1 | tee compile.txt
           for service in ts lab; do grep -q "$service uses be" compile.txt; done

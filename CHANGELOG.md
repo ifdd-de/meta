@@ -4,11 +4,15 @@ The version scheme follows the other IFDD repositories: `YY.MM.XY`, X is the
 variant (0 development/demo, 1 first production variant, …), Y the attempt;
 releases before 26.11.11 followed `YY.MM.N`.
 
-## [Unreleased]
+## [26.12.14] - 2026-12-31
 
+- Version aligned across all ifdd-de repositories (26.12.14); demo, examples and
+  the update test (from v26.12.13) follow.
 - **Breaking:** the description has one block per service with everything about
   it; the form before is not read any more. `compile` stops on it and lists
-  every place to change, all at once. The generated files stay the same.
+  every place to change, all at once. The generated files stay the same but
+  for the images below. Set `templates.ref` to v26.12.14 in the same step: the
+  new images need the templates of this release.
 
   | Before | Now |
   |---|---|
@@ -42,7 +46,8 @@ releases before 26.11.11 followed `YY.MM.N`.
   v1.159.0, socket proxy 3.4, minimal-notebook 2026-12-28.
 - cruft 2.17, typer 0.35, playwright 1.66.
 - CI: no port 443 on 127.0.0.2, where a service of GitHub listens on some
-  runners; the build is tried a second time after a failed download.
+  runners; the build is tried a second time after a failed download. The update
+  test makes the older installation with the `ifdd-meta` of that release.
 - `compile` names the place of a wrong value and the most similar variable.
 - What the tool knows about a service stands in one entry of
   `data/services.yaml`; before, it was spread over 15 tables in three modules.

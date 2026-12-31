@@ -110,7 +110,7 @@ tls: local-ca
 realm: ifdd
 context_root: ifdd.de
 templates:
-  ref: v26.12.13
+  ref: v26.12.14
 services:
   proxy: {}
   keycloak: {}
@@ -319,5 +319,5 @@ resolve it there, commit, and run `update` again.
   ui 26.11.2); after it 43 passed. This covers the mount check of `up`, the
   Grafana login of the demo user and the update of a running installation.
 - Not run on a Mac yet: `delete-certificate -Z` with SHA-256.
-- The description in section 4 (a block per service, templates at v26.12.13)
+- The description in section 4 (a block per service, templates at v26.12.14)
   compiles; it has not been run on a Mac.

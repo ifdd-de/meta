@@ -8,7 +8,7 @@ hosts:
   suffix: demo.test            # the services get rest.demo.test, id.demo.test, ...
 tls: local-ca
 templates:
-  ref: v26.12.13
+  ref: v26.12.14
 services:
   proxy: {}    # TLS and routing
   schema: {}   # JSON Schemas

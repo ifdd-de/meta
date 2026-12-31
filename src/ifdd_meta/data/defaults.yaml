@@ -20,7 +20,7 @@
 #   listed under the service that owns the value.
 # - "derived" marks values that compile computes; the value here is the one
 #   for short host names (id, rest, ui, …) and a local CA.
-# - Checked against the templates at v26.12.13, the release all repositories
+# - Checked against the templates at v26.12.14, the release all repositories
 #   share.
 
 default_context:

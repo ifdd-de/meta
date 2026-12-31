@@ -20,7 +20,7 @@ ca_certs:
   - ../certs/company-sub-ca.crt
   - ../certs/web-proxy-ca.crt
 templates:
-  ref: v26.12.13                 # every template; a service may set a ref of its own
+  ref: v26.12.14                 # every template; a service may set a ref of its own
 services:
   proxy: {host: proxy.int.cache.example.org}   # Traefik dashboard
   be: {host: data.int.cache.example.org}
