@@ -16,14 +16,10 @@ from pathlib import Path
 import yaml
 
 from . import gitserver
-from .catalogue import PERSIST, PERSIST_VOLUMES, SERVICES
-from .create import STATE_DIR, STATE_FILE, CreateError, load_state, select
+from .catalogue import CATALOGUE, SERVICES
+from .create import STATE_DIR, STATE_FILE, CreateError, load_state, removed, select
 from .runner import Run
 from .settings import Settings
-
-#: Services that only pull upstream images when built (model: nginx; its builder
-#: `just build` is not run here).
-PULL_ONLY = ("proxy", "keycloak", "schema", "type", "unit", "ts", "model")
 
 #: Start order (D4: Keycloak before be and ui). The proxy starts twice: Traefik
 #: alone first, all its services (oauth2-proxy needs the realm) after the others.
@@ -52,11 +48,13 @@ def compose(settings: Settings) -> list[str]:
     return ["docker", "compose", "-f", f"docker-compose-{settings['environment']}.yml"]
 
 
-def _instances(settings: Settings, only: Iterable[str] | None) -> dict[str, Path]:
+def _instances(
+    settings: Settings, only: Iterable[str] | None, also: Iterable[str] = ()
+) -> dict[str, Path]:
     state = load_state(settings)
     if not state:
         raise CreateError(f"no instances in {settings['workdir']}; run 'create' first")
-    wanted = select(settings, only)
+    wanted = select(settings, only, also)
     instances = {
         service: settings["workdir"] / state[service]
         for service in SERVICES
@@ -87,8 +85,12 @@ def build(settings: Settings, run: Run, only: Iterable[str] | None = None) -> No
             run.command(["docker", "compose", "pull"], cwd=path)
             continue
         run.overview(f"Building {service} ({environment})")
-        if service in PULL_ONLY:
+        # Moving tags (postgres:18, python:3.15-slim) get their security fixes only
+        # if they are fetched again; a build alone takes what the host has.
+        if CATALOGUE[service].pull_only:
             run.command([*compose(settings), "pull"], cwd=path)
+        elif service != "ct":  # its compose file names only the image built below
+            run.command([*compose(settings), "pull", "--ignore-buildable"], cwd=path)
         if service == "ts":
             run.command(["./adm_01_plugins.sh"], cwd=path)
         elif service == "ct":
@@ -97,8 +99,8 @@ def build(settings: Settings, run: Run, only: Iterable[str] | None = None) -> No
             run.command(["./adm_01_build.sh", environment], cwd=path)
         elif service == "lab":
             run.command(["./adm_01_build.sh"], cwd=path)
-        elif service not in PULL_ONLY:
-            run.command([*compose(settings), "build"], cwd=path)
+        elif not CATALOGUE[service].pull_only:
+            run.command([*compose(settings), "build", "--pull"], cwd=path)
 
 
 def up(settings: Settings, run: Run, only: Iterable[str] | None = None) -> None:
@@ -152,7 +154,9 @@ def down(
         raise CreateError("--purge removes the whole installation; do not combine it with --only")
     if purge:
         refuse_if_protected(settings, "down --purge")
-    instances = _instances(settings, only)
+    # Also what the description no longer names: it may still run, and a purge that
+    # left it would fail at the shared networks.
+    instances = _instances(settings, only, removed(settings))
     order = list(dict.fromkeys(service for service, _ in reversed(START)))
     order += [service for service in instances if service not in order]
     for service in order:
@@ -165,7 +169,7 @@ def down(
                 " (an instance of an older template), nothing to stop"
             )
             continue
-        keep = PERSIST_VOLUMES.get(service, ()) if purge else ()
+        keep = CATALOGUE[service].persist_volumes if purge and service in CATALOGUE else ()
         run.overview(f"Stopping {service}" + (" and removing its volumes" if purge else ""))
         command = [*_compose_for(settings, service), "down", "--remove-orphans"]
         if purge and not keep:
@@ -336,7 +340,7 @@ def refuse_if_protected(settings: Settings, what: str) -> None:
 
 def _keep_persistent(settings: Settings, instances: dict[str, Path], run: Run) -> None:
     for service, path in instances.items():
-        for relative in PERSIST.get(service, ()):
+        for relative in CATALOGUE[service].persist if service in CATALOGUE else ():
             source = path / relative
             if source.is_dir():
                 target = settings["persist"] / service / relative

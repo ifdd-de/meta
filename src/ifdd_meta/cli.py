@@ -187,7 +187,7 @@ def create_command(
     ] = None,
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Show the log.")] = False,
 ) -> None:
-    """Create the instances with cruft, the local CA and the client secrets."""
+    """Create the missing instances with cruft, the local CA and the client secrets."""
     settings = _settings(ctx)
     run = Run(settings["workdir"] / "logs", "create", typer.echo, verbose)
     try:
@@ -238,7 +238,7 @@ def update_command(
     only: OnlyOption = None,
     verbose: VerboseOption = False,
 ):
-    """Merge the template changes up to the settings' references into the instances (cruft)."""
+    """Merge template changes and changed values into the instances (cruft)."""
     if check_only:
         _run_step(ctx, "update-check", verbose, lambda s, r: update.check(s, r, _only(only)))
     else:
@@ -293,6 +293,8 @@ def status_command(ctx: typer.Context, only: OnlyOption = None) -> None:
         typer.echo(
             "  ".join(cell.ljust(widths[i]) for i, cell in enumerate(row[:3])) + f"  {row[3]}"
         )
+    for service in create.removed(settings):
+        typer.echo(create.removed_note(settings, service))
     unhealthy = [row for row in rows if row[2] != "running" or row[3] not in ("", "healthy")]
     if unhealthy:
         raise typer.Exit(1)

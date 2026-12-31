@@ -1,0 +1,24 @@
+# Every service.
+#
+# Copy this file into a directory of your own, change the names and run
+# "ifdd-meta compile <file>"; it writes the files of the installation next to it.
+installation: full
+hosts:
+  suffix: demo.test            # the services get rest.demo.test, id.demo.test, ...
+tls: local-ca
+templates:
+  ref: v26.12.14
+services:
+  proxy: {}      # TLS and routing
+  keycloak: {}   # login
+  be: {}         # API and database of the assets
+  ui: {}         # web interface
+  schema: {}     # JSON Schemas
+  type: {}       # types
+  unit: {}       # units
+  ct: {}         # connectors that load data into be
+  ts: {}         # database and dashboards of the time series
+  ts-api: {}     # ingest API, below the host of ts
+  wf: {}         # workflows; with a Git server of its own
+  lab: {}        # notebooks
+  model: {}      # web pages of the LinkML models

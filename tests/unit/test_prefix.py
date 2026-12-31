@@ -15,6 +15,7 @@ After
 import re
 
 import pytest
+from descriptions import services
 
 from ifdd_meta import compiler
 from ifdd_meta.description import DescriptionError, load
@@ -24,7 +25,7 @@ from ifdd_meta.description import DescriptionError, load
 def compiled(tmp_path):
     def values(line: str = "") -> dict:
         path = tmp_path / "installation.yaml"
-        path.write_text(f"installation: south\n{line}")
+        path.write_text(f"installation: south\n{line}{services()}")
         return compiler.compile_description(load(path)).values
 
     return values

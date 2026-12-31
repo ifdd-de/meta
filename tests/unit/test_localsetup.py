@@ -5,6 +5,7 @@ import shlex
 import subprocess
 
 import pytest
+from descriptions import services
 
 from ifdd_meta import compiler, localsetup
 from ifdd_meta.create import STATE_DIR, STATE_FILE
@@ -36,6 +37,7 @@ def installation(tmp_path, ca=None, tls="local-ca", suffix="demo.test"):
     description.write_text(
         f"installation: notebook\nhosts:\n  suffix: {suffix}\ntls: {tls}\n"
         + ("contact: ops@example.org\n" if tls == "letsencrypt" else "")
+        + services()
     )
     compiler.write(compiler.compile_description(load_description(description)), tmp_path)
     if ca is not None:
@@ -73,6 +75,18 @@ def test_linux_hosts_block_added_once_and_removed(tmp_path, ca_file):
     assert remove[1].startswith(
         "sudo rm -f /usr/local/share/ca-certificates/ifdd-meta-notebook.crt"
     )
+
+
+def test_a_changed_hosts_block_is_replaced(tmp_path, ca_file):
+    settings = installation(tmp_path, ca_file[0])
+    hosts = tmp_path / "etc-hosts"
+    hosts.write_text("127.0.0.1 localhost\n" + (tmp_path / "hosts.txt").read_text())
+    new = (tmp_path / "hosts.txt").read_text().replace(" ui.demo.test", " ui.demo.test new.test")
+    (tmp_path / "hosts.txt").write_text(new)
+    lines = commands(localsetup.commands(settings, platform="linux", etc_hosts=hosts))
+    for line in lines[:2]:
+        run_without_sudo(line)
+    assert hosts.read_text() == "127.0.0.1 localhost\n" + new
 
 
 def test_macos_commands(tmp_path, ca_file):

@@ -9,8 +9,19 @@ contact: maintainers@ifdd.de
 realm: ifdd
 extra_realms: []
 context_root: ifdd.de
-services: [proxy, keycloak, be, ui, schema, type, unit, ct, ts, ts-api, wf, model]
 templates:
-  # Every template at the release all repositories share (26.12.13).
-  ref: v26.12.13
-overrides: {}
+  # Every template at the release all repositories share (26.12.14).
+  ref: v26.12.14
+services:
+  proxy: {}
+  keycloak: {}
+  be: {}
+  ui: {}
+  schema: {}
+  type: {}
+  unit: {}
+  ct: {}
+  ts: {}
+  ts-api: {}
+  wf: {}
+  model: {}

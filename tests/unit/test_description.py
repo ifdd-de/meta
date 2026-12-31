@@ -2,9 +2,9 @@ import re
 from pathlib import Path
 
 import pytest
+from descriptions import services
 
 from ifdd_meta.description import DescriptionError, load, realm_files
-from ifdd_meta.settings import DEFAULT_SERVICES
 
 
 def describe(tmp_path: Path, text: str) -> Path:
@@ -14,12 +14,13 @@ def describe(tmp_path: Path, text: str) -> Path:
 
 
 def test_minimal_description_takes_the_defaults(tmp_path):
-    description = load(describe(tmp_path, "installation: ci\n"))
+    description = load(describe(tmp_path, "installation: ci\nservices: {proxy: {}}\n"))
     assert description.suffix == ""
     assert description.host("id") == "id"
     assert description.tls == "local-ca"
     assert description.realm == "ifdd"
-    assert description.services == DEFAULT_SERVICES
+    assert description.services == ("proxy",)
+    assert description.wf_git == "local"
     assert description.ref == "main"
 
 
@@ -28,7 +29,7 @@ def test_demo_description_of_the_repository():
     description = load(path)
     assert description.host("rest") == "rest.demo.grid.example.ifdd.de"
     assert description.tls == "letsencrypt"
-    assert description.ref == "v26.12.13"
+    assert description.ref == "v26.12.14"
     # one release for every template; between two releases a commit for those ahead of it
     assert all(re.fullmatch(r"[0-9a-f]{40}", ref) for ref in description.refs.values())
 
@@ -40,18 +41,19 @@ def test_demo_description_of_the_repository():
         ("installation: x\nfoo: 1\n", "unknown keys: foo"),
         ("installation: x\nhosts:\n  suffix: nodot\n", "domain name"),
         ("installation: x\ntls: acme\n", "tls must be one of"),
-        ("installation: x\ntls: letsencrypt\n", "needs public names"),
+        ("installation: x\ntls: letsencrypt\nservices: {proxy: {}}\n", "needs public names"),
         ("installation: x\ncontact: nobody\n", "e-mail"),
-        ("installation: x\ntemplates:\n  refs: [be]\n", "templates.refs must be a mapping"),
-        ("installation: x\ntemplates:\n  refs:\n    web: main\n", "unknown service 'web'"),
-        ("installation: x\ntemplates:\n  refs:\n    be: ' '\n", "templates.refs.be must be"),
-        ("installation: x\ntemplates:\n  branch: main\n", "takes only 'ref' and 'refs'"),
+        ("installation: x\ntemplates:\n  branch: main\n", "takes only 'ref'"),
+        ("installation: x\nservices: {be: {ref: ' '}}\n", "services.be.ref must be"),
         ("installation: x\nrealm: master\n", "invalid realm"),
         ("installation: x\nextra_realms: [ifdd]\n", "must not repeat"),
-        ("installation: x\nservices: [be, frontend]\n", "unknown services: frontend"),
+        ("installation: x\nservices: {frontend: {}}\n", "services.frontend: unknown service"),
         ("installation: x\ncontext_root: IFDD.de\n", "lower-case dotted"),
-        ("installation: x\noverrides:\n  ifdd_be_enable_auth: no\n", "in quotes"),
-        ("installation: x\noverrides:\n  ifdd_x: {a: b}\n", "text or a list"),
+        ("installation: x\nservices: {proxy: {settings: {enable_tls: no}}}\n", "in quotes"),
+        (
+            "installation: x\nservices: {proxy: {}}\noverrides:\n  ifdd_x: {a: b}\n",
+            "overrides.ifdd_x: expected a text or a number",
+        ),
         ("- a\n", "mapping at the top level"),
     ],
 )
@@ -60,11 +62,9 @@ def test_invalid_descriptions(tmp_path, text, message):
         load(describe(tmp_path, text))
 
 
-def test_numbers_in_overrides_become_text(tmp_path):
-    description = load(
-        describe(tmp_path, "installation: x\noverrides:\n  ifdd_be_max_workers: 8\n")
-    )
-    assert description.overrides == {"ifdd_be_max_workers": "8"}
+def test_numbers_become_text(tmp_path):
+    text = "installation: x\nservices: {proxy: {settings: {port: 8}}}\noverrides: {ifdd_x: 1.5}\n"
+    assert load(describe(tmp_path, text)).overrides == {"ifdd_proxy_port": "8", "ifdd_x": "1.5"}
 
 
 DEV = """\
@@ -117,7 +117,6 @@ def test_model_has_a_host_of_its_own(tmp_path):
         (("  ui: {host: ui.dev.cache.example.org}\n", "  ui: {}\n"), "no host for ui"),
         # model is a web service with a host since 26.11.6
         (("  ct: {}\n", "  ct: {}\n  model: {}\n"), "no host for model"),
-        (("  ref: v1\n", "  ref: v1\n  refs: {be: v3}\n"), "put each ref into its block"),
         (("  ct: {}\n", "  ct: {}\n  git: {host: git.example.org, external: true}\n"),
          "takes only a host"),
     ],
@@ -129,34 +128,40 @@ def test_invalid_service_blocks(tmp_path, change, message):
         load(describe(tmp_path, DEV.replace(old, new, 1)))
 
 
-def test_short_form_also_checks_dependencies(tmp_path):
+def test_dependencies_are_checked(tmp_path):
     with pytest.raises(DescriptionError, match="be needs keycloak, schema"):
-        load(describe(tmp_path, "installation: x\nservices: [proxy, be]\n"))
+        load(describe(tmp_path, "installation: x\n" + services("proxy", "be")))
 
 
 def test_ts_api_needs_the_unit_service(tmp_path):
     """Since 26.12.12 ts-api converts values into the unit of the bounds with the unit service."""
-    services = "installation: x\nservices: [proxy, keycloak, be, schema, type, ts, ts-api]\n"
+    names = ("proxy", "keycloak", "be", "schema", "type", "ts", "ts-api")
     with pytest.raises(DescriptionError, match="ts-api needs unit"):
-        load(describe(tmp_path, services))
-    assert "ts-api" in load(describe(tmp_path, services.replace("type,", "type, unit,"))).services
+        load(describe(tmp_path, "installation: x\n" + services(*names)))
+    text = "installation: x\n" + services(*names, "unit")
+    assert "ts-api" in load(describe(tmp_path, text)).services
 
 
 def test_ca_certs_must_exist_and_differ(tmp_path):
     (tmp_path / "a").mkdir()
     (tmp_path / "a" / "ca.crt").write_text("x")
     (tmp_path / "ca.crt").write_text("x")
-    ok = load(describe(tmp_path, "installation: x\nca_certs: [a/ca.crt]\n"))
+    ok = load(describe(tmp_path, "installation: x\nservices: {proxy: {}}\nca_certs: [a/ca.crt]\n"))
     assert ok.ca_certs == ("a/ca.crt",)
     with pytest.raises(DescriptionError, match="file not found: b.crt"):
-        load(describe(tmp_path, "installation: x\nca_certs: [b.crt]\n"))
+        load(describe(tmp_path, "installation: x\nservices: {proxy: {}}\nca_certs: [b.crt]\n"))
     with pytest.raises(DescriptionError, match="names must differ"):
-        load(describe(tmp_path, "installation: x\nca_certs: [a/ca.crt, ca.crt]\n"))
+        load(
+            describe(
+                tmp_path, "installation: x\nservices: {proxy: {}}\nca_certs: [a/ca.crt, ca.crt]\n"
+            )
+        )
 
 
 # files: private files into the instances (create copies them)
 
-PROD = "installation: prod\nrealm: prod\nextra_realms: [dev, int]\nservices: [proxy, keycloak]\n"
+PROD = "installation: prod\nrealm: prod\nextra_realms: [dev, int]\n"
+PROD += services("proxy", "keycloak")
 
 
 def values_file(tmp_path: Path, name: str, realm: str) -> None:
@@ -234,7 +239,7 @@ def test_invalid_files(tmp_path, entries, message):
 
 def test_files_must_be_a_list(tmp_path):
     with pytest.raises(DescriptionError, match="files must be a list"):
-        load(describe(tmp_path, "installation: x\nfiles: {a: b}\n"))
+        load(describe(tmp_path, "installation: x\nservices: {proxy: {}}\nfiles: {a: b}\n"))
 
 
 @pytest.mark.parametrize(
@@ -286,7 +291,8 @@ def test_realm_files_are_not_checked_without_a_local_keycloak(tmp_path):
 
 
 def test_protected_is_true_or_false(tmp_path):
-    assert load(describe(tmp_path, "installation: x\nprotected: true\n")).protected is True
-    assert load(describe(tmp_path, "installation: x\n")).protected is False
+    text = "installation: x\nservices: {proxy: {}}\n"
+    assert load(describe(tmp_path, text + "protected: true\n")).protected is True
+    assert load(describe(tmp_path, text)).protected is False
     with pytest.raises(DescriptionError, match="protected must be true or false"):
-        load(describe(tmp_path, "installation: x\nprotected: 'yes'\n"))
+        load(describe(tmp_path, text + "protected: 'yes'\n"))

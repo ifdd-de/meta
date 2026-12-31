@@ -8,7 +8,7 @@ extra_realm.py): a name fixed somewhere instead of taken from its variable
 fails here (an installation with renamed roles got 403 from be for every user).
 It takes the template references of the first description, the local CA of the
 first server as a further CA, its own project names and its own ingest network
-(both run on one Docker host). The workflow binds its proxy to 127.0.0.2, the
+(both run on one Docker host). The workflow binds its proxy to 127.0.0.3, the
 first one to 127.0.0.1.
 
     python tools/ci/second_server.py FIRST_DESCRIPTION FIRST_CA OUT_DIRECTORY
@@ -21,6 +21,8 @@ import sys
 from pathlib import Path
 
 import yaml
+
+from ifdd_meta.catalogue import owner, prefix
 
 LOCAL = {
     "proxy": None,
@@ -51,44 +53,36 @@ PROJECT_NAMES = {
     "ifdd_ts_prj_name": "Dev TS",
     "ifdd_ts_api_prj_name": "Dev TS API",
 }
+INGEST = {"ifdd_ts_ingest_network": "dev-ts-ingest"}
 
 
 def main(first: Path, first_ca: Path, out: Path) -> None:
     data = yaml.safe_load(first.read_text(encoding="utf-8"))
     suffix = data["hosts"]["suffix"]
-    templates = data.get("templates") or {}
-    refs = templates.get("refs") or {}
+    refs = {s: b["ref"] for s, b in data["services"].items() if b and "ref" in b}
 
-    def block(service: str, host: str | None, external: bool = False) -> str:
-        items = []
-        if host:
-            items.append(f"host: {host}")
-        if external:
-            items.append("external: true")
-        if service in refs:
-            items.append(f"ref: {refs[service]}")
-        return f"  {service}: {{{', '.join(items)}}}\n"
+    services: dict[str, dict] = {s: {"host": h} if h else {} for s, h in LOCAL.items()}
+    for service, label in EXTERNAL.items():
+        services[service] = {"host": f"{label}.{suffix}", "external": True}
+    for service in services.keys() & refs.keys():
+        services[service]["ref"] = refs[service]
+    for variable, value in {**PROJECT_NAMES, **RENAMED, **INGEST}.items():
+        service = owner(variable)
+        settings = services[service].setdefault("settings", {})
+        settings[variable.removeprefix(prefix(service))] = value
+    description = {
+        "installation": "dev",
+        "tls": "local-ca",
+        "realm": "dev",
+        "templates": {"ref": (data.get("templates") or {}).get("ref", "main")},
+        "services": services,
+        "ca_certs": ["first-ca.crt"],
+    }
 
     out.mkdir(parents=True, exist_ok=True)
     shutil.copy2(first_ca, out / "first-ca.crt")
-    text = (
-        "# Second server of the integration run (tools/ci/second_server.py).\n"
-        "installation: dev\n"
-        "tls: local-ca\n"
-        "realm: dev\n"
-        f"templates:\n  ref: {templates.get('ref', 'main')}\n"
-        "services:\n"
-        + "".join(block(service, host) for service, host in LOCAL.items())
-        + "".join(
-            block(service, f"{label}.{suffix}", external=True)
-            for service, label in EXTERNAL.items()
-        )
-        + "ca_certs: [first-ca.crt]\n"
-        "overrides:\n"
-        + "".join(f'  {key}: "{value}"\n' for key, value in PROJECT_NAMES.items())
-        + "".join(f'  {key}: "{value}"\n' for key, value in RENAMED.items())
-        + '  ifdd_ts_ingest_network: "dev-ts-ingest"\n'
-    )
+    head = "# Second server of the integration run (tools/ci/second_server.py).\n"
+    text = head + yaml.safe_dump(description, sort_keys=False)
     (out / "installation.yaml").write_text(text, encoding="utf-8")
 
 

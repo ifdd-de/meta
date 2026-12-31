@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from ifdd_meta import create
-from ifdd_meta.catalogue import SKIPS
+from ifdd_meta.catalogue import CATALOGUE
 from ifdd_meta.runner import Run, StepError
 from ifdd_meta.settings import SERVICES, load
 
@@ -128,7 +128,7 @@ def test_create_everything(tmp_path, templates):
     assert json.loads((work / ".ifdd-meta" / "instances.json").read_text()) == state
     for service, directory in state.items():
         cruft = json.loads((work / directory / ".cruft.json").read_text())
-        assert cruft["skip"] == list(SKIPS[service])
+        assert cruft["skip"] == list(CATALOGUE[service].skip)
         assert cruft["checkout"] == "v1"
     # local CA in every service that calls others through the proxy
     for directory in ("backend", "ct", "time-series", "time-series-api", "wf", "lab"):
@@ -165,8 +165,7 @@ def test_existing_instances_are_never_overwritten(tmp_path, templates):
     settings = settings_for(tmp_path, templates, "services: [be]\n")
     run_create(settings)
     (settings["workdir"] / "backend" / "README.md").write_text("mine")
-    with pytest.raises(create.CreateError, match="instances exist already: be"):
-        run_create(settings)
+    assert run_create(settings)[0] == {"be": "backend"}
     assert (settings["workdir"] / "backend" / "README.md").read_text() == "mine"
 
 
@@ -377,7 +376,7 @@ def test_files_are_copied_kept_out_of_updates_and_build_the_realms(tmp_path, tem
     assert (keycloak / "themes/ifdd/login/resources/css/ifdd.css").read_text() == "/* own */\n"
     cruft = json.loads((keycloak / ".cruft.json").read_text())
     assert cruft["skip"] == [
-        *SKIPS["keycloak"],
+        *CATALOGUE["keycloak"].skip,
         "realm/values_dev.toml",
         "themes/ifdd/login/resources/css/ifdd.css",
     ]
@@ -389,7 +388,7 @@ def test_files_are_copied_kept_out_of_updates_and_build_the_realms(tmp_path, tem
     tracked = git(keycloak, "ls-files").splitlines()
     assert {"realm/values_dev.toml", "realm/import/dev-realm.json"} <= set(tracked)
     proxy = json.loads((settings["workdir"] / "proxy" / ".cruft.json").read_text())
-    assert proxy["skip"] == list(SKIPS["proxy"])
+    assert proxy["skip"] == list(CATALOGUE["proxy"].skip)
 
 
 def test_files_only_for_the_services_being_created(tmp_path, templates):

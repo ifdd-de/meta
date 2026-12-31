@@ -2,7 +2,8 @@
 
 Per service ``cruft create`` with the skip list and the chosen reference; then
 optional wheels, the local CA (TLS mode ``local-ca``) and the client secrets
-from ``keycloak/.env``. Existing instances are never overwritten. At the end
+from ``keycloak/.env``. ``create`` makes the instances that are missing;
+existing ones are never overwritten, ``update`` takes changes to them. At the end
 every instance becomes a local Git repository (no remote) with a first commit,
 so that ``cruft update`` can merge later template changes.
 """
@@ -20,19 +21,7 @@ from pathlib import Path, PurePosixPath
 import yaml
 
 from . import copysecret, gitserver
-from .catalogue import (
-    BUILD_CA_USERS,
-    CA_BUNDLE,
-    CA_FILE_SETTINGS,
-    CA_USERS,
-    EXTRA_CA_PREFIX,
-    NO_ROOT,
-    PERSIST,
-    SECRET_COPIES,
-    SERVICES,
-    SKIPS,
-    WHEELS,
-)
+from .catalogue import CA_BUNDLE, CATALOGUE, EXTRA_CA_PREFIX, SERVICES, having
 from .description import realm_files
 from .runner import Run, StepError
 from .settings import Settings
@@ -72,14 +61,38 @@ def _save_state(settings: Settings, state: dict[str, str]) -> None:
     path.write_text(json.dumps(ordered, indent=2) + "\n", encoding="utf-8")
 
 
-def select(settings: Settings, only: Iterable[str] | None) -> tuple[str, ...]:
+def removed(settings: Settings, state: dict[str, str] | None = None) -> tuple[str, ...]:
+    """Services with an instance that the settings no longer name."""
+    state = load_state(settings) if state is None else state
+    return tuple(
+        service
+        for service in SERVICES
+        if service in state
+        and service not in settings["services"]
+        and (settings["workdir"] / state[service]).is_dir()
+    )
+
+
+def removed_note(settings: Settings, service: str) -> str:
+    path = settings["workdir"] / load_state(settings)[service]
+    return (
+        f"{service}: no longer in the description; stop it with 'ifdd-meta down --only {service}'. "
+        f"Its instance ({path}) and its data stay"
+    )
+
+
+def select(
+    settings: Settings, only: Iterable[str] | None, also: Iterable[str] = ()
+) -> tuple[str, ...]:
+    """The services a command works on; ``also``: allowed besides those of the settings."""
+    services = (*settings["services"], *also)
     if not only:
-        return settings["services"]
+        return services
     wanted = set(only)
-    unknown = wanted - set(settings["services"])
+    unknown = wanted - set(services)
     if unknown:
         raise CreateError(f"not among the services of the settings: {', '.join(sorted(unknown))}")
-    return tuple(service for service in settings["services"] if service in wanted)
+    return tuple(service for service in services if service in wanted)
 
 
 def create(
@@ -88,31 +101,31 @@ def create(
     only: Iterable[str] | None = None,
     is_root: Callable[[], bool] = lambda: os.geteuid() == 0,
 ) -> dict[str, str]:
-    services = select(settings, only)
     variables = settings["variables"]
     workdir: Path = settings["workdir"]
+    state = load_state(settings)
+    services = _to_create(settings, state, select(settings, only), run)
+    if not services:
+        run.overview("Every instance exists; 'ifdd-meta update' takes changes to them")
+        return state
     if not variables.is_file():
         raise CreateError(f"variables file not found: {variables}")
-    if is_root() and any(service in NO_ROOT for service in services):
+    refusing = having("refuses_root")
+    if is_root() and any(service in refusing for service in services):
         raise CreateError(
-            f"run as a normal user: the hooks of {', '.join(NO_ROOT)} refuse root "
+            f"run as a normal user: the hooks of {', '.join(refusing)} refuse root "
             "(they write the user's ids for files on the host)"
         )
     _require_git_identity(workdir)
-    state = load_state(settings)
-    existing = [s for s in services if s in state and (workdir / state[s]).exists()]
-    if existing:
-        raise CreateError(
-            f"instances exist already: {', '.join(existing)}; "
-            "remove their directories or choose another work directory"
-        )
+    existing = [s for s in state if s not in services]
+    _require_client_secrets(settings, state, services)
     workdir.mkdir(parents=True, exist_ok=True)
 
     for service in services:
         ref = settings.ref(service)
         run.overview(f"Creating {service} ({ref})")
         before = _directories(workdir)
-        skip_paths = [*SKIPS[service], *_own_targets(settings, service)]
+        skip_paths = [*CATALOGUE[service].skip, *_own_targets(settings, service)]
         skips = [argument for path in skip_paths for argument in ("--skip", path)]
         run.command(
             [
@@ -155,7 +168,53 @@ def create(
     _private_files(settings, state, services, run)
     for service in services:
         _commit(workdir / state[service], service, settings.ref(service), run)
+    if existing:
+        run.overview("Now run 'ifdd-meta update': existing instances may need the new services")
+    if "keycloak" in existing and "wf" in services:
+        run.overview(
+            "wf: its login gate is new to keycloak and proxy; some steps are left to you: "
+            "README of ifdd-meta, 'Change the services'"
+        )
     return state
+
+
+def _to_create(settings: Settings, state, services: tuple[str, ...], run: Run) -> tuple[str, ...]:
+    """The services without an instance. A half-made one (no Git repository yet) is an error."""
+    missing, half_made = [], []
+    for service in services:
+        path = settings["workdir"] / state[service] if service in state else None
+        if path is None or not path.exists():
+            missing.append(service)
+        elif not (path / ".git").exists():
+            half_made.append(str(path))
+        else:
+            run.note(f"{service}: exists ({path})")
+    if half_made:
+        raise CreateError(
+            f"no Git repository in {', '.join(half_made)}: an earlier 'create' stopped before "
+            "the end; delete these directories and run 'create' again"
+        )
+    return tuple(missing)
+
+
+def _require_client_secrets(settings: Settings, state, services: tuple[str, ...]) -> None:
+    """An existing Keycloak must have the clients of the new services (its realm is imported
+    only once); checked before anything is created."""
+    if "keycloak" not in state or "keycloak" in services:
+        return
+    source = settings["workdir"] / state["keycloak"] / ".env"
+    for service in services:
+        secret = CATALOGUE[service].client_secret
+        if secret is None:
+            continue
+        try:
+            copysecret.read_env(source, secret.variable)
+        except copysecret.SecretError as error:
+            raise CreateError(
+                f"{service}: {error}. The realm was imported before {service} belonged to the "
+                "installation: add its client to the realm (docs/en/realm.md of the keycloak "
+                "instance), put the secret there and run 'create' again"
+            ) from None
 
 
 #: Run git with the identity of the user's configuration only (no guessed address).
@@ -219,7 +278,7 @@ def _variables(settings: Settings) -> dict:
 
 def _restore_persistent(settings: Settings, service: str, path: Path, run: Run) -> None:
     """Put files and directories kept by "down --purge" back into a new instance."""
-    for relative in PERSIST.get(service, ()):
+    for relative in CATALOGUE[service].persist:
         kept = settings["persist"] / service / relative
         if kept.is_dir():  # e.g. the database dumps of keycloak, for adm_backup_restore.sh
             shutil.copytree(kept, path / relative, dirs_exist_ok=True)
@@ -238,9 +297,10 @@ def _directories(path: Path) -> set[str]:
 
 def _copy_wheels(settings: Settings, state, services, run: Run) -> None:
     for package, source in settings["wheels"].items():
-        service, pattern = WHEELS[package]
+        service = next(s for s in having("wheel") if CATALOGUE[s].wheel.package == package)
         if service not in services:
             continue
+        pattern = CATALOGUE[service].wheel.pattern
         wheels = sorted(Path(source).glob(pattern))
         if not wheels:
             raise CreateError(f"wheels.{package}: no {pattern} in {source}")
@@ -272,7 +332,7 @@ def _certificates(settings: Settings, state, services, run: Run) -> None:
         else:
             run.overview(
                 "TLS mode own: put the certificates into proxy/certs/ and the CA bundle "
-                f"into certs/ of {', '.join(CA_USERS)}"
+                f"into certs/ of {', '.join(having('trusts_ca'))}"
             )
         return
     if "proxy" in services:
@@ -280,7 +340,7 @@ def _certificates(settings: Settings, state, services, run: Run) -> None:
         run.command(["./adm_01_certs.sh"], cwd=proxy)
     if not ca.is_file():
         raise CreateError(f"local CA missing: {ca}")
-    for service in CA_USERS:
+    for service in having("trusts_ca"):
         if service in services and service in state:
             target = workdir / state[service] / "certs"
             if not target.is_dir():
@@ -293,12 +353,14 @@ def _certificates(settings: Settings, state, services, run: Run) -> None:
 
 def _system_trust(settings: Settings, state, run: Run) -> None:
     """Let's Encrypt: no local CA, so settings that name its file must be empty."""
-    for service, path, variable in CA_FILE_SETTINGS:
+    for service in having("ca_setting"):
         if service not in state:
             continue
-        target = settings["workdir"] / state[service] / path
-        if copysecret.clear_env(target, variable):
-            run.overview(f"{service}/{path}: {variable} emptied (Let's Encrypt: system trust)")
+        setting = CATALOGUE[service].ca_setting
+        target = settings["workdir"] / state[service] / setting.path
+        if copysecret.clear_env(target, setting.variable):
+            what = f"{service}/{setting.path}: {setting.variable}"
+            run.overview(f"{what} emptied (Let's Encrypt: system trust)")
 
 
 def _extra_ca(settings: Settings, state, services, run: Run) -> None:
@@ -316,7 +378,7 @@ def _extra_ca(settings: Settings, state, services, run: Run) -> None:
     bundle_text = "".join(
         p.read_text(encoding="utf-8").rstrip("\n") + "\n" for p in [*parts, *certs]
     )
-    for service in (*CA_USERS, *BUILD_CA_USERS):
+    for service in (*having("trusts_ca"), *having("build_ca")):
         if service not in services or service not in state:
             continue
         target = workdir / state[service] / "certs"
@@ -326,12 +388,14 @@ def _extra_ca(settings: Settings, state, services, run: Run) -> None:
             shutil.copy2(cert, copy)
             copy.chmod(PUBLIC_MODE)  # read by containers of other users (Grafana)
         run.overview(f"CA certificates ({len(certs)}) -> {service}/certs/")
-    for service, path, variable in CA_FILE_SETTINGS:
+    for service in having("ca_setting"):
         if service not in services or service not in state or settings["tls"] == "letsencrypt":
             continue  # with Let's Encrypt ct keeps the system trust store
         _write_public(workdir / state[service] / "certs" / CA_BUNDLE, bundle_text)
-        copysecret.set_env(workdir / state[service] / path, variable, f"/certs/{CA_BUNDLE}")
-        run.overview(f"{service}/{path}: {variable}=/certs/{CA_BUNDLE}")
+        setting = CATALOGUE[service].ca_setting
+        path = workdir / state[service] / setting.path
+        copysecret.set_env(path, setting.variable, f"/certs/{CA_BUNDLE}")
+        run.overview(f"{service}/{setting.path}: {setting.variable}=/certs/{CA_BUNDLE}")
     if "proxy" in services and "proxy" in state:
         # oauth2-proxy (login gate) calls the realm, perhaps on another server; compile
         # names this file in ifdd_proxy_oauth2_proxy_ca_file when ca_certs is set.
@@ -405,9 +469,11 @@ def _secrets(settings: Settings, state, run: Run) -> None:
     if source is None:
         return
     workdir: Path = settings["workdir"]
-    for service, variable, kind, path, name in SECRET_COPIES:
+    for service in having("client_secret"):
         if service not in state:
             continue
+        secret = CATALOGUE[service].client_secret
+        variable, kind, path, name = secret.variable, secret.kind, secret.path, secret.name
         target = workdir / state[service] / path
         if kind == "file" and not target.exists():
             run.note(f"{service}/{path} does not exist: the instance does not use {variable}")

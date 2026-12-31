@@ -18,12 +18,8 @@ from typing import Any
 import yaml
 
 from . import envfile
+from .catalogue import CATALOGUE, SERVICES, having
 
-#: Services in the order of the catalogue (the start order is defined there).
-SERVICES = (
-    "proxy", "keycloak", "be", "ui", "schema", "type", "unit",
-    "ct", "ts", "ts-api", "wf", "lab", "model",
-)  # fmt: skip
 #: Services an installation gets only when its description or settings name them.
 OPTIONAL_SERVICES = ("lab",)
 DEFAULT_SERVICES = tuple(s for s in SERVICES if s not in OPTIONAL_SERVICES)
@@ -32,7 +28,7 @@ TLS_MODES = ("local-ca", "letsencrypt", "own")
 WF_GIT_MODES = ("local", "external")
 #: read: the integration tests only read; write: they also write test data.
 TEST_MODES = ("read", "write")
-WHEEL_PACKAGES = ("be-core", "ts-core")
+WHEEL_PACKAGES = tuple(CATALOGUE[service].wheel.package for service in having("wheel"))
 
 SETTINGS_FILE = "ifdd-meta.yaml"
 SETTINGS_ENV = "IFDD_META_SETTINGS"

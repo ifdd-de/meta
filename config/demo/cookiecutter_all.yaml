@@ -48,7 +48,7 @@ default_context:
 
   # --- Operation ---
   # Tag of the upstream image traefik
-  ifdd_proxy_traefik_version: "v3.8.2"
+  ifdd_proxy_traefik_version: "v3.8.3"
   # Log level of Traefik
   ifdd_proxy_log_level: "WARN"
   # Memory limit of the Traefik container
@@ -63,7 +63,7 @@ default_context:
   # Docker API read-only through a socket proxy instead of the socket itself
   ifdd_proxy_enable_socket_proxy: "n"
   # Image of the socket proxy
-  ifdd_proxy_socket_proxy_image: "ghcr.io/tecnativa/docker-socket-proxy:v0.5.0"
+  ifdd_proxy_socket_proxy_image: "ghcr.io/tecnativa/docker-socket-proxy:3.4"
 
   # --- TLS ---
   # HTTPS with redirect from HTTP
@@ -193,7 +193,7 @@ default_context:
   # Further realms, comma-separated; each needs realm/values_<name>.toml in the instance (derived)
   ifdd_keycloak_extra_realms: ""
   # Keycloak image; its tag selects the built-in scopes of the realm generator
-  ifdd_keycloak_image: "quay.io/keycloak/keycloak:26.8.2"
+  ifdd_keycloak_image: "quay.io/keycloak/keycloak:26.8.4"
   # PostgreSQL image of the Keycloak database
   ifdd_keycloak_postgres_image: "postgres:18"
   # Port on 127.0.0.1 in development
@@ -437,9 +437,9 @@ default_context:
 
   # --- Images and resources ---
   # Grafana image
-  ifdd_ts_grafana_image: "grafana/grafana:13.4.0"
+  ifdd_ts_grafana_image: "grafana/grafana:13.4.1"
   # VictoriaMetrics image
-  ifdd_ts_vm_image: "victoriametrics/victoria-metrics:v1.158.0"
+  ifdd_ts_vm_image: "victoriametrics/victoria-metrics:v1.159.0"
   # Memory limit of Grafana
   ifdd_ts_grafana_memory_limit: "1G"
   # Memory limit of VictoriaMetrics
@@ -521,7 +521,7 @@ default_context:
 
   # --- Images ---
   # Kestra image (full, with plugins)
-  ifdd_wf_kestra_image: "kestra/kestra:v2.0.15"
+  ifdd_wf_kestra_image: "kestra/kestra:v2.1.3"
   # PostgreSQL image of the Kestra database
   ifdd_wf_postgres_image: "postgres:18"
   # Docker-in-Docker image
@@ -609,7 +609,7 @@ default_context:
   # Base image of the hub
   ifdd_lab_hub_base_image: "node:26-slim"
   # Base image of the user servers (Jupyter Docker Stacks)
-  ifdd_lab_kernel_base_image: "quay.io/jupyter/minimal-notebook:2026-12-07"
+  ifdd_lab_kernel_base_image: "quay.io/jupyter/minimal-notebook:2026-12-28"
   # PostgreSQL image of the hub database
   ifdd_lab_postgres_image: "postgres:18"
   # Docker-in-Docker image

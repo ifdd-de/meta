@@ -73,7 +73,7 @@ environment: production             # production | development
 tls: local-ca                       # local-ca | letsencrypt | own (from the description)
 templates:
   source: https://github.com/ifdd-de   # URL base or directory of local clones
-  ref: v26.12.13                        # tag, branch or commit for all templates
+  ref: v26.12.14                        # tag, branch or commit for all templates
   refs: {}                              # exceptions, e.g. {be: main}
 services: [proxy, keycloak, be, ui, schema, type, unit, ct, ts, ts-api, wf, model]  # catalogue order; lab only if listed
 workdir: work/example               # instances are created here
@@ -89,24 +89,22 @@ makes sense for one run, an option (`--ref`, `--workdir`, …).
 
 ## 5. Service catalogue
 
-What the tool knows about each template is data in the package, not configuration:
+What the tool knows about each service is data in the package, not configuration:
+one entry per service in `src/ifdd_meta/data/services.yaml` with its host label,
+the services it needs or only uses, the paths `cruft update` must not touch, its client secret,
+what survives `down --purge`, and so on. The head of the file explains the keys. A
+new service starts with an entry there; what it needs beyond that (derived values,
+start, demo data) is code.
 
-| Template | Skip paths for cruft | Needs the local CA | Build | Start |
-|---|---|---|---|---|
-| proxy | `.env`, `secrets`, `certs`, `letsencrypt`, `logs`, `traefik/private` | creates it | compose | compose, in two phases |
-| keycloak | `.env` | – | compose | compose |
-| be | `.env`, `envs`, `certs`, `app/routers`, `app/settings.py`, `tests` | yes | compose | compose |
-| ui | `.env`, `envs`, `src/private`, `src/Env.js`, `certs` | yes | compose | compose |
-| schema, type, unit | `.env`, `examples` | – | compose | compose |
-| ct | `.env`, `certs`, `data`, `plugins`, `private`, `tests/private` | yes | `adm_01_build.sh` | runs on demand |
-| ts | `.env`, `secrets`, `grafana/dashboards/private` | yes (`certs/`) | compose + `adm_01_plugins.sh` | `adm_02_run.sh` |
-| ts-api | `.env`, `certs` | yes | compose | compose |
-| wf | `.env`, `secrets`, `certs` | yes | `adm_01_build.sh` | `adm_02_run.sh` |
-| lab (optional) | `.env`, `secrets`, `certs`, `hub/config.d` | yes | `adm_01_build.sh` | `adm_02_run.sh` (production only) |
-| model (26.11.6 or later) | `.env`, `src/linkml`, `tests/reference` | – | compose (pull; `just build` is not run) | compose |
-
-The skip paths are those the template READMEs recommend (handover B.5); the
-catalogue closes the gaps of the old meta repository (wf, ts).
+| Service | Build | Start |
+|---|---|---|
+| proxy | compose (pull) | compose, in two phases |
+| keycloak, schema, type, unit, model | compose (pull) | compose |
+| be, ui, ts-api | compose | compose |
+| ct | `adm_01_build.sh` | runs on demand |
+| ts | compose (pull) + `adm_01_plugins.sh` | `adm_02_run.sh` |
+| wf | `adm_01_build.sh` | `adm_02_run.sh` |
+| lab | `adm_01_build.sh` | `adm_02_run.sh` (production only) |
 
 **Start order:** networks → proxy (Traefik only) → keycloak, be, ui, schema, type,
 unit, model → proxy (all services, oauth2-proxy needs the realm) → Git server for wf
@@ -128,11 +126,11 @@ ts client → `time-series/secrets/`, proxy client → `proxy/secrets/`, ct clie
 | `config check` | files found and parsed; every key of the variables file defined by at least one template at the chosen ref; every template variable present (except versions), a missing one is an error; no secret-like names; settings valid | nothing |
 | `compile` | writes the variables file and the other files from a description (section 10); `--check` only compares | generated files |
 | `config show` | effective settings with the source of each value | nothing |
-| `create` | `cruft create` per service with skips and ref; wheels; local CA (`tls: local-ca`: `proxy/adm_01_certs.sh`, `ca.crt` into `certs/` of be, ct, ts, ts-api, wf, lab); client secrets from `keycloak/.env`; instance directories recorded in `<workdir>/.ifdd-meta/instances.json`; every instance a local Git repository with one commit and no remote (identity from the Git configuration only; stops if a secret-like file would be committed); refuses existing instances and, for keycloak and ts, root | work directory |
-| `update` | per instance behind its reference `cruft update` with the values of the variables file and the changed defaults the template owns, refreshed private variables and the skip list of `create`; new `*.dist` defaults into `.env` where the old default is still set; stop at the first conflict; one commit per instance; `--check` shows what would change | instances |
+| `create` | makes the missing instances: `cruft create` per service with skips and ref; wheels; local CA (`tls: local-ca`: `proxy/adm_01_certs.sh`, `ca.crt` into `certs/` of be, ct, ts, ts-api, wf, lab); client secrets from `keycloak/.env`; instance directories recorded in `<workdir>/.ifdd-meta/instances.json`; every instance a local Git repository with one commit and no remote (identity from the Git configuration only; stops if a secret-like file would be committed); refuses existing instances and, for keycloak and ts, root | work directory |
+| `update` | per instance behind its reference or made with other values: `cruft update` with the values of the variables file and the changed defaults the template owns, refreshed private variables and the skip list of `create`; new `*.dist` defaults into `.env` where the old default is still set; stop at the first conflict; one commit per instance; `--check` shows what would change | instances |
 | `local-setup` | prints the `sudo` commands for the `/etc/hosts` block of `hosts.txt` and for trusting the local CA (macOS: System keychain; Debian/Ubuntu: `update-ca-certificates`); `--remove` prints the commands that undo them; runs nothing | nothing |
 | `update` | `cruft update` per instance, `--set` passed as `--variables-to-update`; lists `.rej` files and fails on them | instances |
-| `build` | images of all or selected services | images |
+| `build` | images of all or selected services; fetches every upstream image again, so moving tags bring their security fixes | images |
 | `up` / `down` | first a check that the Docker daemon sees the work directory (a container of the Traefik image looks for the state file), then start in order / stop; `down --purge` also deletes volumes and the work directory, except the persist paths and the persist volumes (lab: `dind-data` with the homes) | containers |
 | `status`, `logs` | state of all services; logs into a directory (CI artefacts) | nothing / log files |
 | `keycloak add-client` | a service client (client credentials) with client roles, scope mappings and default scopes; `--create-roles` for a new context pattern; the secret goes into a new file (0600) and is never shown | realm |
@@ -144,7 +142,15 @@ ts client → `time-series/secrets/`, proxy client → `proxy/secrets/`, ct clie
 | `docs render` | the instance chapter (former `.adm_docs`) with the same variables | output directory |
 
 Every command takes `--only SERVICE[,…]`. Commands are idempotent where the
-underlying tools allow it; `create` refuses an existing instance.
+underlying tools allow it; `create` leaves an existing instance alone and makes only the missing ones.
+
+**Changing an installation.** `update` resolves the variables file with cookiecutter
+(slugs are templates there, choices whole lists) and compares it with the values in
+`.cruft.json`; that finds a changed value without a new template commit. Names on the
+Docker host (`*_prj_slug`, `*_network`) are fixed for the life of an instance, so
+`update` refuses them. The certificate is compared by its names, not by the change, so a
+run that stopped in between is made up for by the next one. A service that leaves the
+description is only reported: its data are worth more than a tidy directory.
 
 ## 7. Output
 
@@ -229,20 +235,34 @@ contact: maintainers@ifdd.de
 realm: ifdd
 extra_realms: []
 context_root: ifdd.de
-services: [proxy, keycloak, be, ui, schema, type, unit, ct, ts, ts-api, wf, model]
 templates:
-  ref: v26.12.13                      # tag, branch or commit for all templates
-  refs:                               # exceptions, e.g. a branch under test
-    schema: main
-overrides:                            # any template variable, set explicitly
-  ifdd_ts_retention_period: "10y"
+  ref: v26.12.14                      # tag, branch or commit for all templates
+services:                             # a block per service; missing: not installed
+  proxy: {}
+  keycloak: {}
+  schema: {ref: main}                 # an exception, e.g. a branch under test
+  be: {}
+  ts:
+    settings:                         # template variables, without ifdd_ts_
+      retention: 10y
+  wf: {git: local}                    # local (default) | external
+overrides:                            # variables that belong to no service above
+  ifdd_nginx_image: nginx/nginx-unprivileged:1.31
 ```
+
+A variable has one place: its service is the one with the longest matching prefix
+(`ifdd_ts_api_…` belongs to ts-api, not ts). It stands in the `settings` of that
+service, or under `overrides` if the service is not in the description or no
+service has the prefix. Both places at once is an error, so nothing has to say
+which one wins. A choice (a list in `cookiecutter.json`) takes the selected entry.
+The form before 26.12.14 is not read any more; `compile` lists every old place
+with the new one (`_outdated` in `description.py`).
 
 Output (each file marked as generated):
 
 | File | Content |
 |---|---|
-| `cookiecutter_all.yaml` | every template variable: derived values, values of `overrides`, the rest from the templates' `cookiecutter.json` at the chosen ref |
+| `cookiecutter_all.yaml` | every template variable: derived values, `settings` and `overrides`, the rest from the templates' `cookiecutter.json` at the chosen ref |
 | `ifdd-meta.yaml` | settings of the tool (section 4) |
 | `.env.example` | names of the secrets the tool needs, without values |
 | `hosts.txt` | host names for DNS records, or a marked block for `/etc/hosts` (short names or `tls: local-ca`) |
@@ -262,13 +282,12 @@ HTTPS). With short names and a local CA the result equals the defaults.
 The generated variables file stays explicit (rule B.3) and reaches cruft unchanged.
 `compile --check` fails if the files on disk differ from a fresh compilation.
 Generated files are always overwritten as a whole; changes go into the
-description or its `overrides`.
+description.
 
 **Several servers.** One description describes one server. Every service is
 local, external or absent; host names and URLs depend only on the names, never
 on where a service runs. Local-only concerns (instances, proxy aliases, DNS
-records in `hosts.txt`, CA copies, wheels) apply to local services only. For
-that, `services` may be a mapping with one block per service:
+records in `hosts.txt`, CA copies, wheels) apply to local services only:
 
 ```yaml
 services:
@@ -276,7 +295,7 @@ services:
   be: {host: data.dev.cache.example.ifdd.de}
   ts-api: {}                                  # no host of its own
   keycloak: {host: oidc.example.ifdd.de, external: true}
-  wf: {ref: main}                             # instead of templates.refs
+  wf: {ref: main}                             # instead of templates.ref
   git: {host: git.dev.example.ifdd.de}        # host only, no service
 ca_certs: [certs/root.crt, certs/sub.crt]     # further CAs, relative to this file
 files:                                        # private files, copied by create only
@@ -284,11 +303,12 @@ files:                                        # private files, copied by create 
 protected: true                               # a stage: no down --purge, no rebuild
 ```
 
-The list form stays valid. `compile` rejects an unknown service, a host for a
+`compile` rejects an unknown service, a host for a
 service without one, a service without a host when there is no `hosts.suffix`,
 an external service that has no host of its own (ct, ts-api), and a local service
-whose dependency is neither local nor external (catalogue `DEPENDENCIES`; ts-api
-needs ts locally). Keycloak is the only service whose secrets cross servers:
+whose dependency is neither local nor external (`needs` in `data/services.yaml`; ts-api
+needs ts locally; every service with a host needs the proxy). For a service that
+is only used (`uses`: be, by ts, wf and lab) it warns. Keycloak is the only service whose secrets cross servers:
 `ifdd-meta keycloak secrets --realm R` prints the client secrets of a realm as
 `VARIABLE=value` lines on stdout (never to a terminal), and `create` on the
 other server reads them from the file of the setting `keycloak_secrets` (mode

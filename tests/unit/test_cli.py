@@ -1,6 +1,7 @@
 import os
 
 import pytest
+from descriptions import services
 from typer.testing import CliRunner
 
 from ifdd_meta.cli import app
@@ -39,7 +40,7 @@ def test_invalid_settings_exit_with_1(tmp_path, monkeypatch):
 
 def test_compile_writes_and_check_compares(tmp_path):
     description = tmp_path / "installation.yaml"
-    description.write_text("installation: x\n")
+    description.write_text("installation: x\n" + services())
     result = runner.invoke(app, ["compile", str(description)])
     assert result.exit_code == 0, result.output
     assert (tmp_path / "cookiecutter_all.yaml").is_file()
@@ -222,7 +223,7 @@ def test_local_setup_prints_commands_and_reports_errors(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("IFDD_META_SETTINGS", raising=False)
     description = tmp_path / "installation.yaml"
-    description.write_text("installation: nb\nhosts:\n  suffix: demo.test\n")
+    description.write_text("installation: nb\nhosts:\n  suffix: demo.test\n" + services())
     assert runner.invoke(app, ["compile", str(description)]).exit_code == 0
     result = runner.invoke(app, ["local-setup"])
     assert result.exit_code == 0, result.output

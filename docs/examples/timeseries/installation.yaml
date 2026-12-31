@@ -1,0 +1,18 @@
+# Time series without the asset API: database, dashboards and the ingest API.
+# compile warns that ts uses be: the dashboards have no asset data then.
+#
+# Copy this file into a directory of your own, change the names and run
+# "ifdd-meta compile <file>"; it writes the files of the installation next to it.
+installation: timeseries
+hosts:
+  suffix: demo.test            # the services get rest.demo.test, id.demo.test, ...
+tls: local-ca
+templates:
+  ref: v26.12.14
+services:
+  proxy: {}      # TLS and routing
+  keycloak: {}   # login
+  type: {}       # types
+  unit: {}       # units
+  ts: {}         # database and dashboards of the time series
+  ts-api: {}     # ingest API, below the host of ts

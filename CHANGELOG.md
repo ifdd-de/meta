@@ -4,6 +4,56 @@ The version scheme follows the other IFDD repositories: `YY.MM.XY`, X is the
 variant (0 development/demo, 1 first production variant, …), Y the attempt;
 releases before 26.11.11 followed `YY.MM.N`.
 
+## [26.12.14] - 2026-12-31
+
+- Version aligned across all ifdd-de repositories (26.12.14); demo, examples and
+  the update test (from v26.12.13) follow.
+- **Breaking:** the description has one block per service with everything about
+  it; the form before is not read any more. `compile` stops on it and lists
+  every place to change, all at once. The generated files stay the same but
+  for the images below. Set `templates.ref` to v26.12.14 in the same step: the
+  new images need the templates of this release.
+
+  | Before | Now |
+  |---|---|
+  | `services: [proxy, be]` | `services: {proxy: {}, be: {}}`, one per line |
+  | no `services` (all but lab) | name them; `docs/examples/` has sets to copy |
+  | `wf_git: external` | `services.wf.git: external` |
+  | `templates.refs: {be: main}` | `services.be.ref: main` |
+  | `overrides: {ifdd_be_max_workers: 8}` | `services.be.settings.max_workers: 8` |
+  | `overrides: {ifdd_be_host: h}` | `services.be.host: h` |
+  | `overrides: {ifdd_wf_docker_mode: [socket, dind]}` | `services.wf.settings.docker_mode: socket` |
+  | `overrides` for a variable of no service here | unchanged |
+
+- Descriptions to copy: `docs/examples/static`, `core`, `timeseries`, `full`.
+- ts, wf and lab no longer need be: `compile` warns that they use it. A service
+  with a host now needs the proxy.
+- `create` makes only the instances that are missing; before, it stopped at the
+  first existing one. It stops before it makes anything if an existing Keycloak
+  has no client for a new service.
+- `update` also finds instances made with other values than the description now
+  has, without a new template release. It signs a new certificate from the
+  present local CA for new host names (needs the template proxy 26.12.14),
+  refuses another slug, network or prefix, and names services without an
+  instance and instances without a service.
+- `status` names removed services, `down --only` stops them and `down --purge`
+  takes them along. `local-setup` replaces an outdated block in `/etc/hosts`.
+- `build` fetches every upstream image again: the base images of be, ui and
+  ts-api and the databases of be, wf and lab too. Before, a host kept those it
+  had, without later security fixes of the same tag.
+- Images in `defaults.yaml`: Keycloak 26.8.4 (needs the template keycloak
+  26.12.14), Grafana 13.4.1, Traefik v3.8.3, Kestra v2.1.3, VictoriaMetrics
+  v1.159.0, socket proxy 3.4, minimal-notebook 2026-12-28.
+- cruft 2.17, typer 0.35, playwright 1.66.
+- CI: no port 443 on 127.0.0.2, where a service of GitHub listens on some
+  runners; the build is tried a second time after a failed download. The update
+  test makes the older installation with the `ifdd-meta` of that release.
+- `compile` names the place of a wrong value and the most similar variable.
+- What the tool knows about a service stands in one entry of
+  `data/services.yaml`; before, it was spread over 15 tables in three modules.
+  The generated files stay the same. `keycloak secrets` prints its lines in
+  the order of the services.
+
 ## [26.12.13] - 2026-12-31
 
 - Version aligned across all ifdd-de repositories (26.12.13); demo, examples

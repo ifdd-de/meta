@@ -1,0 +1,16 @@
+# The published model only: JSON Schemas, types and units as static files.
+# No login, no database.
+#
+# Copy this file into a directory of your own, change the names and run
+# "ifdd-meta compile <file>"; it writes the files of the installation next to it.
+installation: static
+hosts:
+  suffix: demo.test            # the services get rest.demo.test, id.demo.test, ...
+tls: local-ca
+templates:
+  ref: v26.12.14
+services:
+  proxy: {}    # TLS and routing
+  schema: {}   # JSON Schemas
+  type: {}     # types
+  unit: {}     # units

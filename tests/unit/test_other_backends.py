@@ -16,6 +16,7 @@ After
 import json
 
 import pytest
+from descriptions import services
 
 from ifdd_meta import compiler
 from ifdd_meta.description import load
@@ -33,7 +34,7 @@ def policy(tmp_path):
         path = tmp_path / "installation.yaml"
         path.write_text(
             "installation: south\nhosts: {suffix: south.grid.example.ifdd.de}\n"
-            f"overrides:\n  ifdd_ui_other_backends: '{json.dumps(backends)}'\n"
+            + services(ui=f"settings: {{other_backends: '{json.dumps(backends)}'}}")
         )
         csp = compiler.compile_description(load(path)).values["ifdd_proxy_csp_ui"]
         parts = [part.split() for part in csp.split(";")]
